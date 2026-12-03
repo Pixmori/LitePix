@@ -14,6 +14,48 @@ import org.junit.Test
 
 class ImageProcessorTest {
     @Test
+    fun pngTargetUsesMeasuredBytesAndGalleryKeepsThePreparedFile() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val shared = File(context.cacheDir, "shared").apply { mkdirs() }
+        val source = File.createTempFile("target-test-", ".png", shared)
+        try {
+            val pixels = IntArray(512 * 512) { kotlin.random.Random(it).nextInt() or 0xff000000.toInt() }
+            val bitmap = Bitmap.createBitmap(pixels, 512, 512, Bitmap.Config.ARGB_8888)
+            try {
+                source.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", source)
+            val photo = ImageProcessor.inspectImage(context, uri)
+            val target = 24L * 1024
+            val config = CompressionConfig(format = OutputFormat.PNG, maxOutputBytes = target)
+            val ready = ImageProcessor.compressAndExport(context, photo, config, saveToGallery = false)
+            val resolver = context.contentResolver
+            try {
+                val preparedBytes = checkNotNull(resolver.openInputStream(ready.outputUri)).use { it.readBytes() }
+                assertTrue(ready.outputBytes <= target)
+                assertEquals(ready.outputBytes, preparedBytes.size.toLong())
+                val saved = ImageProcessor.savePrepared(context, ready)
+                try {
+                    val savedBytes = checkNotNull(resolver.openInputStream(saved.outputUri)).use { it.readBytes() }
+                    assertTrue(preparedBytes.contentEquals(savedBytes))
+                } finally {
+                    resolver.delete(saved.outputUri, null, null)
+                }
+                val failure = runCatching {
+                    ImageProcessor.compressAndExport(context, photo, config.copy(maxOutputBytes = 1), saveToGallery = false)
+                }.exceptionOrNull()
+                assertTrue(failure is OutputSizeLimitExceeded && failure.outputBytes > 1)
+            } finally {
+                resolver.delete(ready.outputUri, null, null)
+            }
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun privacyVaultStripsGpsAndKeepsUnselectedDeviceAndTimestamp() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val shared = File(context.cacheDir, "shared").apply { mkdirs() }

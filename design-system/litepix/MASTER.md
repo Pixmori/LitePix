@@ -77,6 +77,13 @@
 
 ## Component Specs
 
+### Android Controls
+
+- Use chamfered edges for interactive controls and panel boundaries. Fill the primary action with amber and give secondary actions a distinct outline.
+- Use amber for the active preset and dock destination. Reserve emerald for measured savings and successful results.
+- Keep the launch view centered on the photo well and its import action. Anchor export controls below the working area once a photo is selected.
+- Use calibrated ticks and an amber marker for the compression slider. Keep adjustments available through standard slider accessibility actions.
+
 ### Buttons
 
 ```css

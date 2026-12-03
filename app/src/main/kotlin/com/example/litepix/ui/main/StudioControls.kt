@@ -1,26 +1,34 @@
 package com.example.litepix.ui.main
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.litepix.data.CompressionConfig
 import com.example.litepix.data.ImageMath
@@ -31,14 +39,24 @@ import com.example.litepix.data.ResolutionOption
 import com.example.litepix.data.TargetPreset
 import com.example.litepix.ui.theme.LocalDarkroomColors
 import kotlinx.coroutines.delay
+import java.io.IOException
 import kotlin.math.roundToInt
 
 @Composable
-internal fun StudioViewfinder(source: Bitmap, config: CompressionConfig) {
-    val after by produceState<Bitmap?>(null, source, config) {
+internal fun StudioViewfinder(source: Bitmap, config: CompressionConfig, preparedUri: Uri?) {
+    val context = LocalContext.current.applicationContext
+    val after by produceState<Bitmap?>(null, source, config, preparedUri) {
         value = null
-        delay(160)
-        value = ImageProcessor.compressionPreview(source, config)
+        if (preparedUri == null) {
+            delay(160)
+            value = ImageProcessor.compressionPreview(source, config)
+        } else {
+            value = try {
+                ImageProcessor.loadOrientedPreview(context, preparedUri)
+            } catch (_: IOException) {
+                null
+            }
+        }
     }
     var split by rememberSaveable { mutableFloatStateOf(0.52f) }
     var loupe by rememberSaveable { mutableStateOf(false) }
@@ -82,33 +100,41 @@ internal fun StudioViewfinder(source: Bitmap, config: CompressionConfig) {
             Surface(shape = MaterialTheme.shapes.small) { Text("After", Modifier.padding(5.dp)) }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)) {
-            FilledTonalButton(onClick = { loupe = !loupe }, Modifier.align(Alignment.End)) {
+            OpticalAction(onClick = { loupe = !loupe }, Modifier.align(Alignment.End)) {
                 Text(if (loupe) "1:1 Active" else "1:1 Loupe")
             }
-            Slider(
-                value = split, onValueChange = { split = it }, valueRange = 0.12f..0.88f,
-                modifier = Modifier.semantics { contentDescription = "Before and after split" }
-            )
+            OpticalSlider(split, { split = it }, 0.12f..0.88f, after != null, "Before and after split")
         }
     }
 }
 
 @Composable
-internal fun StudioReadout(photo: QueuedPhoto, config: CompressionConfig) {
-    val estimate = ImageMath.estimateOutputBytes(photo.sizeBytes, photo.width, photo.height, config)
+internal fun StudioReadout(photo: QueuedPhoto, config: CompressionConfig, actualBytes: Long?) {
+    val estimate = actualBytes ?: ImageMath.estimateOutputBytes(photo.sizeBytes, photo.width, photo.height, config)
     val savings = ImageMath.savingsPercent(photo.sizeBytes, estimate)
     DarkroomCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("Estimated output", style = MaterialTheme.typography.labelMedium)
+                Text(if (actualBytes == null) "Estimated output" else "Measured output",
+                    style = MaterialTheme.typography.labelMedium)
                 Text(ImageMath.formatByteSize(estimate), fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.headlineMedium)
+                    style = MaterialTheme.typography.headlineMedium, color = LocalDarkroomColors.current.accentInk)
             }
-            Text("−${savings.roundToInt()}%", fontFamily = FontFamily.Monospace)
+            Column(horizontalAlignment = Alignment.End) {
+                Text("Space saved", style = MaterialTheme.typography.labelSmall)
+                Text("${savings.roundToInt()}%", fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.titleLarge)
+            }
         }
-        LinearProgressIndicator(progress = { 1f - savings / 100f }, modifier = Modifier.fillMaxWidth(),
-            color = LocalDarkroomColors.current.emerald)
+        val optical = LocalDarkroomColors.current
+        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+            val cell = size.width / 24
+            repeat(24) { index ->
+                drawLine(if (index < savings * 24 / 100) optical.emerald else optical.hairlineStrong,
+                    Offset(cell * index, center.y), Offset(cell * (index + 0.76f), center.y), 4.dp.toPx())
+            }
+        }
         Text("${ImageMath.formatByteSize(photo.sizeBytes)}  ·  ${photo.width} × ${photo.height}",
             fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     }
@@ -116,43 +142,51 @@ internal fun StudioReadout(photo: QueuedPhoto, config: CompressionConfig) {
 
 @Composable
 internal fun StudioSettings(config: CompressionConfig, enabled: Boolean, onChange: (CompressionConfig) -> Unit) {
+    var chooseLimit by rememberSaveable { mutableStateOf(false) }
+    var limitInput by rememberSaveable { mutableStateOf("") }
     DarkroomCard {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TargetPreset.entries.forEach { preset ->
-                FilterChip(config.activePreset == preset, {
-                    onChange(config.copy(quality = preset.quality, resolution = preset.resolution,
-                        format = preset.format, activePreset = preset, keepCaptureDate = false))
-                }, { Text(preset.label) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp))
+        Text("Compression", style = MaterialTheme.typography.titleMedium)
+        TargetPreset.entries.chunked(2).forEach { presets ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                presets.forEach { preset ->
+                    OpticalChoice(config.activePreset == preset, {
+                        onChange(config.copy(quality = preset.quality, resolution = preset.resolution,
+                            format = preset.format, activePreset = preset, keepCaptureDate = false,
+                            maxOutputBytes = when (preset) {
+                                TargetPreset.UNDER_200KB -> 200L * 1024
+                                TargetPreset.UNDER_500KB -> 500L * 1024
+                                else -> null
+                            }))
+                    }, preset.label, enabled, Modifier.weight(1f))
+                }
             }
+        }
+        OpticalAction({
+            limitInput = config.maxOutputBytes?.div(1024)?.toString().orEmpty()
+            chooseLimit = true
+        }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text(config.maxOutputBytes?.let { "Per photo ≤ ${ImageMath.formatByteSize(it)}" } ?: "Set size limit")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Compression Quality")
             Text("${config.quality}%", fontFamily = FontFamily.Monospace)
         }
-        val ticks = LocalDarkroomColors.current.hairlineStrong
-        Canvas(Modifier.fillMaxWidth().height(8.dp)) {
-            repeat(21) { index ->
-                val x = size.width * index / 20
-                drawLine(ticks, Offset(x, if (index % 5 == 0) 0f else size.height / 2), Offset(x, size.height))
-            }
-        }
-        Slider(config.quality.toFloat(), {
+        OpticalSlider(config.quality.toFloat(), {
             onChange(config.copy(quality = it.roundToInt(), activePreset = null))
-        }, valueRange = 15f..100f, enabled = enabled && config.format != OutputFormat.PNG,
-            modifier = Modifier.semantics { contentDescription = "Compression quality" })
+        }, 15f..100f, enabled && config.format != OutputFormat.PNG, "Compression quality")
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ResolutionOption.entries.forEach { resolution ->
-                FilterChip(config.resolution == resolution, {
+                OpticalChoice(config.resolution == resolution, {
                     onChange(config.copy(resolution = resolution, activePreset = null))
-                }, { Text(resolution.label) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp))
+                }, resolution.label, enabled)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutputFormat.entries.forEach { format ->
-                FilterChip(config.format == format, {
+                OpticalChoice(config.format == format, {
                     onChange(config.copy(format = format, activePreset = null,
                         keepCaptureDate = config.keepCaptureDate && format == OutputFormat.JPEG))
-                }, { Text(format.label) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp))
+                }, format.label, enabled, Modifier.weight(1f))
             }
         }
         if (config.format == OutputFormat.JPEG) {
@@ -164,11 +198,79 @@ internal fun StudioSettings(config: CompressionConfig, enabled: Boolean, onChang
             }
         }
     }
+    if (chooseLimit) {
+        val sizeKb = limitInput.toLongOrNull()?.takeIf { it in 1..102_400 }
+        AlertDialog(
+            onDismissRequest = { chooseLimit = false },
+            shape = OpticalCut,
+            title = { Text("Maximum size per photo") },
+            text = {
+                OutlinedTextField(
+                    value = limitInput,
+                    onValueChange = { limitInput = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Size in KB") },
+                    supportingText = { Text("1–102400 KB") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                OpticalAction({
+                    sizeKb?.let { onChange(config.copy(maxOutputBytes = it * 1024, activePreset = null)) }
+                    chooseLimit = false
+                }, enabled = sizeKb != null) { Text("Apply") }
+            },
+            dismissButton = {
+                OpticalAction({
+                    onChange(config.copy(maxOutputBytes = null, activePreset = null))
+                    chooseLimit = false
+                }) { Text("No limit") }
+            }
+        )
+    }
 }
 
 @Composable
 internal fun DarkroomCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(shape = OpticalCut, color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, LocalDarkroomColors.current.hairlineStrong)) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OpticalSlider(
+    value: Float,
+    change: (Float) -> Unit,
+    range: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    label: String
+) {
+    val optical = LocalDarkroomColors.current
+    val scheme = MaterialTheme.colorScheme
+    val fraction = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+    Slider(value, change, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .semantics { contentDescription = label },
+        enabled = enabled, valueRange = range,
+        thumb = {
+            Box(Modifier.width(14.dp).height(30.dp).clip(OpticalCut)
+                .background(if (enabled) optical.action else scheme.outline)
+                .border(1.dp, optical.hairlineStrong, OpticalCut))
+        },
+        track = {
+            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                val active = if (enabled) optical.amber else scheme.outline
+                repeat(21) { index ->
+                    val x = size.width * index / 20
+                    val tick = if (index % 5 == 0) 7.dp.toPx() else 4.dp.toPx()
+                    drawLine(if (index / 20f <= fraction) active else scheme.outline,
+                        Offset(x, center.y - tick), Offset(x, center.y + tick), 1.dp.toPx())
+                }
+                drawLine(scheme.outline, Offset(0f, center.y), Offset(size.width, center.y),
+                    1.dp.toPx(), StrokeCap.Round)
+                drawLine(active, Offset(0f, center.y), Offset(size.width * fraction, center.y),
+                    2.dp.toPx(), StrokeCap.Round)
+            }
+        })
 }

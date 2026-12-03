@@ -60,11 +60,14 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 ### Phase 3 — Optical Darkroom Compose UI (`ui/screens/`)
 - [ ] **3.1 Shared Darkroom Components (`ui/components/`):**
   - [x] Compose viewfinder reticle, vernier tick marks, monospace readouts, and bottom navigation.
+  - [x] Custom Compose controls across Studio, Privacy Vault, and Lab with chamfered actions, calibrated sliders, an instrument-grid empty state, and a custom dock.
   - Corner-reticle viewfinder frame, Vernier tick-scale quality slider, segmented pill groups, `tabular-nums` metric readouts, and bottom precision navigation dock (`>= 48dp` touch targets, edge-to-edge safe-area padding, zero Emoji icons).
 - [ ] **3.2 `StudioScreen.kt` (Tab 01):**
   - [x] System `PickMultipleVisualMedia` launcher (up to 20 photos), thumbnail filmstrip, oriented preview, and source dimensions and size.
   - [x] Sequential Balanced WebP export of the selected photo or batch to `Pictures/LitePix`, with progress and retry for unsaved photos.
-  - [x] Encoded Before/After preview with drag divider, pixel-scale preview loupe, estimated size and savings, target presets, quality slider, resolution/format selectors, and single-photo Share.
+  - [x] Encoded Before/After preview with drag divider, pixel-scale preview loupe, estimated size and savings, target presets, quality slider, and resolution/format selectors.
+  - [x] Per-photo byte limit with 200 KB and 500 KB presets and custom input. Review measured outputs before saving or sharing. JPEG and WebP can lower quality and resize; PNG resizes while retaining its format.
+  - [x] Share the prepared batch from temporary FileProvider copies. The review identifies failures and excludes them from the shared output.
 - [ ] **3.3 `PrivacyVaultScreen.kt` (Tab 02):**
   - [x] Single-photo picker, GPS radar, JPEG field controls, full re-encode when granular cleanup is unavailable, gallery save, and system share.
   - Single-photo `PickVisualMedia` launcher, GPS exposure radar card (`EXPOSED` vs `REDACTED · NO GPS`), granular metadata toggle rows (`Scrub` / `Keep`), `Scrub Selected & Save` + `Clean Share` CTAs.

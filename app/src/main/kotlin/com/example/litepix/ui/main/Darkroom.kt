@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +21,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -26,7 +32,6 @@ import androidx.core.view.WindowCompat
 import com.example.litepix.data.*
 import com.example.litepix.ui.theme.LitePixTheme
 import com.example.litepix.ui.theme.LocalDarkroomColors
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
@@ -54,7 +59,6 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
     val stateHolder = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
-    var sharing by remember { mutableStateOf(false) }
     var privacyBusy by remember { mutableStateOf(false) }
     val dark = when (theme) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
@@ -73,38 +77,46 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
         Scaffold(
             snackbarHost = { SnackbarHost(messages) },
             bottomBar = {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                val optical = LocalDarkroomColors.current
+                val scheme = MaterialTheme.colorScheme
+                Row(
+                    Modifier.fillMaxWidth().background(scheme.background).navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     DarkroomTab.entries.forEach { item ->
                         val icon = when (item) {
                             DarkroomTab.Studio -> Icons.Outlined.PhotoCamera
                             DarkroomTab.Privacy -> Icons.Outlined.Shield
                             DarkroomTab.Lab -> Icons.Outlined.History
                         }
-                        NavigationBarItem(tab == item, { tab = item }, { Icon(icon, null) },
-                            enabled = !privacyBusy || tab == item, label = { Text(item.name) })
+                        val selected = tab == item
+                        val ink = if (selected) optical.accentInk else scheme.onSurfaceVariant
+                        Row(
+                            Modifier.weight(1f).heightIn(min = 56.dp).clip(OpticalCut)
+                                .background(if (selected) optical.amberTint else scheme.surface)
+                                .border(1.dp, if (selected) optical.amber else optical.hairlineStrong, OpticalCut)
+                                .selectable(selected, !privacyBusy || selected, Role.Tab) { tab = item }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(icon, null, tint = ink, modifier = Modifier.size(15.dp))
+                            Text(item.name, color = ink, style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
         ) { padding ->
-            Box(Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding())) {
+            val dockInsets = PaddingValues(bottom = padding.calculateBottomPadding())
+            Box(Modifier.fillMaxSize().padding(dockInsets).consumeWindowInsets(dockInsets)) {
                 stateHolder.SaveableStateProvider(tab.name) {
                     when (tab) {
-                        DarkroomTab.Studio -> MainScreen(studio, onSaved) { item, config ->
-                            if (!sharing) {
-                                sharing = true
-                                scope.launch {
-                                    try {
-                                        val result = ImageProcessor.compressAndExport(context.applicationContext,
-                                            item.photo, config, saveToGallery = false)
-                                        sharePhoto(context, result)
-                                    } catch (exception: CancellationException) {
-                                        throw exception
-                                    } catch (_: Exception) {
-                                        messages.showSnackbar("Couldn’t share this photo.")
-                                    } finally {
-                                        sharing = false
-                                    }
-                                }
+                        DarkroomTab.Studio -> MainScreen(studio, onSaved) { outputs ->
+                            try {
+                                sharePhotos(context, outputs)
+                            } catch (_: Exception) {
+                                scope.launch { messages.showSnackbar("Couldn’t open the share panel.") }
                             }
                         }
                         DarkroomTab.Privacy -> PrivacyVault(onSaved) { privacyBusy = it }
@@ -112,7 +124,7 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
                             records, theme,
                             onTheme = { theme = it; preferences.edit().putString("theme", it.name).apply() },
                             onClear = { saveRecords(emptyList()) },
-                            onRecipe = { studio.setConfig(it); tab = DarkroomTab.Studio }
+                            onRecipe = { studio.setConfig(context.applicationContext, it); tab = DarkroomTab.Studio }
                         )
                     }
                 }
@@ -122,10 +134,23 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
 }
 
 internal fun sharePhoto(context: Context, result: ExportOutcome) {
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = result.mimeType
-        putExtra(Intent.EXTRA_STREAM, result.outputUri)
-        clipData = ClipData.newUri(context.contentResolver, result.outputFileName, result.outputUri)
+    sharePhotos(context, listOf(result))
+}
+
+private fun sharePhotos(context: Context, outputs: List<ExportOutcome>) {
+    if (outputs.isEmpty()) return
+    val first = outputs.first()
+    val multiple = outputs.size > 1
+    val send = Intent(if (multiple) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND).apply {
+        type = outputs.map { it.mimeType }.distinct().singleOrNull() ?: "image/*"
+        if (multiple) {
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(outputs.map { it.outputUri }))
+        } else {
+            putExtra(Intent.EXTRA_STREAM, first.outputUri)
+        }
+        clipData = ClipData.newUri(context.contentResolver, first.outputFileName, first.outputUri).apply {
+            outputs.drop(1).forEach { addItem(ClipData.Item(it.outputUri)) }
+        }
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(send, null))
@@ -143,19 +168,25 @@ private fun Lab(
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val saved = records.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0) }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Lab") }, actions = {
-            OutlinedButton({ confirmClear = true }, enabled = records.isNotEmpty(), modifier = Modifier.padding(end = 12.dp)) {
+        OpticalHeader("Lab", "${records.size} EXPORTS") {
+            OpticalAction({ confirmClear = true }, enabled = records.isNotEmpty()) {
                 Text("Clear Log")
             }
-        })
+        }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DarkroomCard {
-                Text("Storage Reclaimed", style = MaterialTheme.typography.labelLarge)
-                Text(ImageMath.formatByteSize(saved), fontFamily = FontFamily.Monospace,
-                    style = MaterialTheme.typography.headlineLarge)
-                Text("${records.size} exports", fontFamily = FontFamily.Monospace)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Bottom) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Storage Reclaimed", style = MaterialTheme.typography.labelLarge)
+                        Text(ImageMath.formatByteSize(saved), fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.headlineLarge)
+                    }
+                    Text("${records.size} exports", fontFamily = FontFamily.Monospace,
+                        color = LocalDarkroomColors.current.accentInk)
+                }
                 if (saved > 0) {
                     val groups = records.groupBy { it.formatName }.mapValues { (_, group) ->
                         group.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0) }
@@ -203,10 +234,7 @@ private fun Lab(
             Text("Theme Appearance", style = MaterialTheme.typography.titleMedium)
             DarkroomCard {
                 ThemePreference.entries.forEach { item ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(item == theme, { onTheme(item) })
-                        Text(item.label)
-                    }
+                    OpticalChoice(item == theme, { onTheme(item) }, item.label, modifier = Modifier.fillMaxWidth())
                 }
             }
             DarkroomCard { Text("Photos are processed on this device.") }
@@ -215,10 +243,11 @@ private fun Lab(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
+            shape = OpticalCut,
             title = { Text("Clear export history?") },
             text = { Text("Saved photos stay in your gallery.") },
-            confirmButton = { TextButton({ onClear(); confirmClear = false }) { Text("Clear Log") } },
-            dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } }
+            confirmButton = { OpticalAction({ onClear(); confirmClear = false }, primary = true) { Text("Clear Log") } },
+            dismissButton = { OpticalAction({ confirmClear = false }) { Text("Cancel") } }
         )
     }
 }
@@ -230,6 +259,6 @@ private fun RecipeRow(name: String, details: String, apply: () -> Unit) {
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(details, style = MaterialTheme.typography.bodySmall)
         }
-        TextButton(apply, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apply") }
+    OpticalAction(apply) { Text("Apply") }
     }
 }

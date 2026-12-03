@@ -17,6 +17,9 @@ import androidx.compose.ui.unit.dp
 data class DarkroomColors(
     val amber: Color,
     val amberTint: Color,
+    val action: Color,
+    val onAction: Color,
+    val accentInk: Color,
     val emerald: Color,
     val emeraldTint: Color,
     val alert: Color,
@@ -29,6 +32,9 @@ data class DarkroomColors(
 private val DarkDarkroomColors = DarkroomColors(
     amber = OpticalAmberDark,
     amberTint = OpticalAmberDark.copy(alpha = 0.14f),
+    action = OpticalAmberDark,
+    onAction = ObsidianInk,
+    accentInk = OpticalAmberDark,
     emerald = StudioEmeraldDark,
     emeraldTint = StudioEmeraldDark.copy(alpha = 0.14f),
     alert = PrivacyAlertDark,
@@ -41,6 +47,9 @@ private val DarkDarkroomColors = DarkroomColors(
 private val LightDarkroomColors = DarkroomColors(
     amber = OpticalAmberLight,
     amberTint = OpticalAmberLight.copy(alpha = 0.10f),
+    action = OpticalAmberDark,
+    onAction = ObsidianInk,
+    accentInk = Color(0xFF805000),
     emerald = StudioEmeraldLight,
     emeraldTint = StudioEmeraldLight.copy(alpha = 0.10f),
     alert = PrivacyAlertLight,

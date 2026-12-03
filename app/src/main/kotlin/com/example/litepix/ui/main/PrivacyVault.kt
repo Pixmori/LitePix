@@ -95,18 +95,24 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
         if (granted) export(true) else status = "Allow storage access to save photos on Android 9."
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Privacy Vault") }, actions = {
-            TextButton({
-                gps = true; device = true; time = true; keepProfile = true
-                status = null
-            }, enabled = photo != null && !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
-        })
+        OpticalHeader("Privacy Vault") {
+            if (photo != null) {
+                OpticalAction({
+                    gps = true; device = true; time = true; keepProfile = true
+                    status = null
+                }, enabled = !busy) { Text("Reset") }
+            }
+        }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(if (photo == null) "Choose photo" else "Change photo")
+            if (photo == null) {
+                Surface(shape = OpticalCut, color = MaterialTheme.colorScheme.surface) {
+                    Box(Modifier.fillMaxWidth().height(240.dp)) {
+                        EmptyViewfinder({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                            !busy, "Choose photo", "Inspect photo metadata")
+                    }
+                }
             }
             photo?.let { selected ->
                 val report = selected.exifReport
@@ -121,7 +127,7 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
                             report.formattedCoordinates?.let { Text(it, fontFamily = FontFamily.Monospace) }
                             report.altitudeMeters?.let { Text("Altitude ${it.toInt()} m") }
                         }
-                        Canvas(Modifier.size(56.dp)) {
+                        Canvas(Modifier.size(74.dp)) {
                             for (part in 1..3) drawCircle(radar, radius = size.minDimension * part / 7, style = Stroke(1.dp.toPx()))
                             drawLine(radar, Offset(center.x, 0f), Offset(center.x, size.height))
                             drawLine(radar, Offset(0f, center.y), Offset(size.width, center.y))
@@ -144,14 +150,17 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
                     style = MaterialTheme.typography.bodySmall)
                 val canExport = !busy && (!granular || gps || device || time)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({
+                    OpticalAction({
                         if (Build.VERSION.SDK_INT < 29 &&
                             context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
                         ) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else export(true)
-                    }, enabled = canExport, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Scrub & Save") }
-                    OutlinedButton({ export(false) }, enabled = canExport, modifier = Modifier.heightIn(min = 48.dp)) {
+                    }, enabled = canExport, modifier = Modifier.weight(1f), primary = true) { Text("Scrub & Save") }
+                    OpticalAction({ export(false) }, enabled = canExport) {
                         Text("Clean Share")
                     }
+                }
+                OpticalAction({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !busy) {
+                    Text("Change photo")
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -167,7 +176,6 @@ private fun ScrubRow(title: String, detail: String?, scrub: Boolean, enabled: Bo
             Text(title, style = MaterialTheme.typography.titleSmall)
             Text(detail?.takeIf { it.isNotBlank() } ?: "Not reported", style = MaterialTheme.typography.bodySmall)
         }
-        FilterChip(scrub, onToggle, { Text(if (scrub) "Scrub" else "Keep") }, enabled = enabled,
-            modifier = Modifier.heightIn(min = 48.dp))
+        OpticalChoice(scrub, onToggle, if (scrub) "Scrub" else "Keep", enabled)
     }
 }

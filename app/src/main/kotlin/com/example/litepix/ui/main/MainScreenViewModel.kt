@@ -11,7 +11,9 @@ import com.example.litepix.data.ExportOutcome
 import com.example.litepix.data.ExportRecord
 import com.example.litepix.data.ImageProcessor
 import com.example.litepix.data.QueuedPhoto
+import com.example.litepix.data.OutputSizeLimitExceeded
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -19,6 +21,7 @@ import kotlinx.coroutines.launch
 class MainScreenViewModel : ViewModel() {
     private val state = MutableStateFlow(MainScreenUiState())
     val uiState = state.asStateFlow()
+    private val sharedUris = mutableSetOf<Uri>()
 
     fun selectPhotos(context: Context, uris: List<Uri>, append: Boolean = false) {
         val previous = state.value
@@ -49,6 +52,7 @@ class MainScreenViewModel : ViewModel() {
                 val preview = imageOperation {
                     ImageProcessor.loadOrientedPreview(context, Uri.parse(first.photo.uriString))
                 }
+                discardPrepared(context, previous)
                 MainScreenUiState(photos = photos, preview = preview,
                     unreadablePhotos = selection.size - photos.size, config = previous.config)
             } else {
@@ -58,9 +62,12 @@ class MainScreenViewModel : ViewModel() {
         }
     }
 
-    fun clearQueue() {
+    fun clearQueue(context: Context) {
         val current = state.value
-        if (!current.busy) state.value = MainScreenUiState(config = current.config)
+        if (!current.busy) {
+            discardPrepared(context, current)
+            state.value = MainScreenUiState(config = current.config)
+        }
     }
 
     fun showPhoto(context: Context, index: Int) {
@@ -80,10 +87,51 @@ class MainScreenViewModel : ViewModel() {
         }
     }
 
-    fun setConfig(config: CompressionConfig) {
+    fun setConfig(context: Context, config: CompressionConfig) {
         val current = state.value
         if (!current.busy && config != current.config) {
-            state.value = current.copy(config = config, exports = emptyMap(), failedSaves = 0)
+            discardPrepared(context, current)
+            state.value = current.copy(config = config, exports = emptyMap(), failedSaves = 0, prepared = emptyMap())
+        }
+    }
+
+    fun preparePhotos(context: Context) {
+        val previous = state.value
+        if (previous.busy) return
+        val pending = previous.photos.filter { previous.prepared[it.photo.uriString]?.outcome == null }
+        if (pending.isEmpty()) return
+        state.value = previous.copy(busy = true, progress = ExportProgress(0, pending.size))
+        viewModelScope.launch {
+            for ((index, item) in pending.withIndex()) {
+                val result = try {
+                    PreparedPhoto(ImageProcessor.compressAndExport(context, item.photo, previous.config, saveToGallery = false))
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: OutputSizeLimitExceeded) {
+                    PreparedPhoto(overLimitBytes = exception.outputBytes)
+                } catch (_: Exception) {
+                    PreparedPhoto()
+                }
+                val current = state.value
+                state.value = current.copy(
+                    prepared = current.prepared + (item.photo.uriString to result),
+                    progress = ExportProgress(index + 1, pending.size)
+                )
+            }
+            state.value = state.value.copy(busy = false, progress = null)
+        }
+    }
+
+    fun markShared(outcomes: List<ExportOutcome>) {
+        sharedUris += outcomes.map { it.outputUri }
+    }
+
+    private fun discardPrepared(context: Context, previous: MainScreenUiState) {
+        val candidates = previous.prepared.values.mapNotNull { it.outcome?.outputUri }
+        val unused = candidates.filterNot { it in sharedUris }
+        sharedUris.removeAll(candidates.toSet())
+        if (unused.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) {
+            unused.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
         }
     }
 
@@ -91,7 +139,10 @@ class MainScreenViewModel : ViewModel() {
         val previous = state.value
         if (previous.busy) return
         val selected = if (all) previous.photos else listOfNotNull(previous.activePhoto)
-        val pending = selected.filter { it.photo.uriString !in previous.exports }
+        val pending = selected.filter {
+            it.photo.uriString !in previous.exports &&
+                (previous.config.maxOutputBytes == null || previous.prepared[it.photo.uriString]?.outcome != null)
+        }
         if (pending.isEmpty()) return
         state.value = previous.copy(
             busy = true,
@@ -102,7 +153,12 @@ class MainScreenViewModel : ViewModel() {
         viewModelScope.launch {
             for ((index, item) in pending.withIndex()) {
                 val result = imageOperation {
-                    ImageProcessor.compressAndExport(context, item.photo, previous.config, saveToGallery = true)
+                    val prepared = previous.prepared[item.photo.uriString]?.outcome
+                    if (prepared == null) {
+                        ImageProcessor.compressAndExport(context, item.photo, previous.config, saveToGallery = true)
+                    } else {
+                        ImageProcessor.savePrepared(context, prepared)
+                    }
                 }
                 val current = state.value
                 state.value = current.copy(
@@ -131,6 +187,8 @@ data class StudioPhoto(val photo: QueuedPhoto, val thumbnail: Bitmap)
 
 data class ExportProgress(val completed: Int, val total: Int)
 
+data class PreparedPhoto(val outcome: ExportOutcome? = null, val overLimitBytes: Long? = null)
+
 data class MainScreenUiState(
     val photos: List<StudioPhoto> = emptyList(),
     val activeIndex: Int = 0,
@@ -141,7 +199,8 @@ data class MainScreenUiState(
     val exports: Map<String, ExportOutcome> = emptyMap(),
     val failedSaves: Int = 0,
     val progress: ExportProgress? = null,
-    val config: CompressionConfig = CompressionConfig()
+    val config: CompressionConfig = CompressionConfig(),
+    val prepared: Map<String, PreparedPhoto> = emptyMap()
 ) {
     val activePhoto: StudioPhoto? get() = photos.getOrNull(activeIndex)
 }

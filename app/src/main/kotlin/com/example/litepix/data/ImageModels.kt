@@ -110,7 +110,8 @@ data class CompressionConfig(
     val format: OutputFormat = OutputFormat.WEBP,
     val stripExif: Boolean = true,
     val activePreset: TargetPreset? = TargetPreset.BALANCED,
-    val keepCaptureDate: Boolean = false
+    val keepCaptureDate: Boolean = false,
+    val maxOutputBytes: Long? = null
 )
 
 @Serializable

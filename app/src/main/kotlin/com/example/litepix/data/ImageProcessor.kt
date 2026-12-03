@@ -13,6 +13,7 @@ import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -21,6 +22,9 @@ import java.nio.file.Files
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+class OutputSizeLimitExceeded(val outputBytes: Long) : Exception("Image exceeds the output limit")
 
 data class ExportOutcome(
     val outputUri: Uri,
@@ -206,7 +210,7 @@ object ImageProcessor {
         val rawW = bounds.outWidth
         val rawH = bounds.outHeight
         check(rawW > 0 && rawH > 0) { "Unable to read image dimensions" }
-        val maxEdge = config.resolution.maxEdgePx
+        val maxEdge = config.resolution.maxEdgePx ?: if (config.maxOutputBytes != null) 4096 else null
         val (targetW, targetH) = ImageMath.calculateTargetDimensions(rawW, rawH, maxEdge)
         val sample = ImageMath.calculateInSampleSize(rawW, rawH, targetW, targetH)
         val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -230,17 +234,25 @@ object ImageProcessor {
         var keepForSharing = false
         try {
             try {
-                FileOutputStream(tempFile).use { fos ->
-                    val format = resolveCompressFormat(config.format)
-                    check(finalBitmap.compress(format, config.quality.coerceIn(10, 100), fos)) {
-                        "Failed to compress ${photo.displayName}"
+                val format = resolveCompressFormat(config.format)
+                val preferredQuality = config.quality.coerceIn(10, 100)
+                val limit = config.maxOutputBytes
+                fun encode(bitmap: Bitmap, quality: Int) {
+                    coroutineContext.ensureActive()
+                    FileOutputStream(tempFile).use {
+                        check(bitmap.compress(format, quality, it)) { "Failed to compress ${photo.displayName}" }
                     }
+                    if (config.format == OutputFormat.JPEG && (!config.stripExif || config.keepCaptureDate)) {
+                        copySafeMetadata(context, uri, tempFile, dateOnly = config.stripExif)
+                    }
+                }
+                if (limit == null) {
+                    encode(finalBitmap, preferredQuality)
+                } else {
+                    encodeWithinLimit(finalBitmap, config.format, preferredQuality, limit, tempFile, ::encode)
                 }
             } finally {
                 finalBitmap.recycle()
-            }
-            if (config.format == OutputFormat.JPEG && (!config.stripExif || config.keepCaptureDate)) {
-                copySafeMetadata(context, uri, tempFile, dateOnly = config.stripExif)
             }
 
             val outBytes = tempFile.length()
@@ -266,7 +278,56 @@ object ImageProcessor {
                 )
             )
         } finally {
-            if (!keepForSharing) tempFile.delete()
+            if (!keepForSharing) {
+                tempFile.delete()
+                if (!saveToGallery) tempFile.parentFile?.delete()
+            }
+        }
+    }
+
+    private fun encodeWithinLimit(
+        source: Bitmap,
+        format: OutputFormat,
+        preferredQuality: Int,
+        limit: Long,
+        file: File,
+        encode: (Bitmap, Int) -> Unit
+    ) {
+        require(limit > 0)
+        var edge = maxOf(source.width, source.height)
+        val minimumEdge = minOf(edge, 64)
+        val minimumQuality = minOf(preferredQuality, 15)
+        while (true) {
+            val (width, height) = ImageMath.calculateTargetDimensions(source.width, source.height, edge)
+            val bitmap = Bitmap.createScaledBitmap(source, width, height, true)
+            try {
+                var quality = preferredQuality
+                while (true) {
+                    encode(bitmap, quality)
+                    if (file.length() <= limit) return
+                    if (format == OutputFormat.PNG || quality <= minimumQuality) break
+                    quality = (quality - 10).coerceAtLeast(minimumQuality)
+                }
+            } finally {
+                if (bitmap !== source) bitmap.recycle()
+            }
+            if (edge == minimumEdge) throw OutputSizeLimitExceeded(file.length())
+            val scale = sqrt(limit.toDouble() / file.length()).coerceIn(0.5, 0.85)
+            edge = (edge * scale).toInt().coerceAtLeast(minimumEdge)
+        }
+    }
+
+    suspend fun savePrepared(context: Context, prepared: ExportOutcome): ExportOutcome = withContext(Dispatchers.IO) {
+        val cache = File.createTempFile("litepix-copy-", ".tmp", context.cacheDir)
+        try {
+            checkNotNull(context.contentResolver.openInputStream(prepared.outputUri)) { "Prepared output is missing" }.use { input ->
+                cache.outputStream().use { input.copyTo(it) }
+            }
+            check(cache.length() == prepared.outputBytes) { "Prepared output size changed" }
+            val uri = writeToMediaStore(context, cache, prepared.outputFileName, prepared.mimeType)
+            prepared.copy(outputUri = uri)
+        } finally {
+            cache.delete()
         }
     }
 

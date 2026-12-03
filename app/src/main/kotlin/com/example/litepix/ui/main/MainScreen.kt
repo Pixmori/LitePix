@@ -25,20 +25,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -63,18 +56,24 @@ import com.example.litepix.R
 import com.example.litepix.data.ImageMath
 import com.example.litepix.data.CompressionConfig
 import com.example.litepix.data.ExportRecord
+import com.example.litepix.data.ExportOutcome
 import com.example.litepix.ui.theme.LocalDarkroomColors
 
 @Composable
 fun MainScreen(
     viewModel: MainScreenViewModel = viewModel(),
     onSaved: (ExportRecord) -> Unit = {},
-    onShare: (StudioPhoto, CompressionConfig) -> Unit = { _, _ -> }
+    onShare: (List<ExportOutcome>) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingSave by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    var showReview by rememberSaveable { mutableStateOf(false) }
+    fun review(prepare: Boolean) {
+        showReview = true
+        if (prepare) viewModel.preparePhotos(context)
+    }
     val storagePermission = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         val all = pendingSave
         pendingSave = null
@@ -100,10 +99,24 @@ fun MainScreen(
             }
         },
         storagePermissionDenied = permissionDenied,
-        onConfig = viewModel::setConfig,
-        onShare = { state.activePhoto?.let { onShare(it, state.config) } },
-        onClear = viewModel::clearQueue
+        onConfig = { viewModel.setConfig(context, it) },
+        onShare = { review(state.photos.any { it.photo.uriString !in state.prepared }) },
+        onClear = { viewModel.clearQueue(context) },
+        onCheckSizes = { review(true) },
+        onResults = { review(false) }
     )
+    if (showReview && state.photos.isNotEmpty()) {
+        ExportReview(
+            state = state,
+            onDismiss = { showReview = false },
+            onRetry = { viewModel.preparePhotos(context) },
+            onShare = { outputs ->
+                viewModel.markShared(outputs)
+                showReview = false
+                onShare(outputs)
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,45 +129,48 @@ internal fun StudioContent(
     storagePermissionDenied: Boolean = false,
     onConfig: (CompressionConfig) -> Unit = {},
     onShare: () -> Unit = {},
-    onClear: () -> Unit = {}
+    onClear: () -> Unit = {},
+    onCheckSizes: () -> Unit = {},
+    onResults: () -> Unit = {}
 ) {
     val activePhoto = state.activePhoto?.photo
+    val preparedOutput = activePhoto?.let { state.prepared[it.uriString]?.outcome }
     val multiple = state.photos.size > 1
+    val hasLimit = state.config.maxOutputBytes != null
+    val needsSizeCheck = hasLimit && state.photos.any { it.photo.uriString !in state.prepared }
+    val readyToSave = state.photos.any { item ->
+        val key = item.photo.uriString
+        key !in state.exports && (!hasLimit || state.prepared[key]?.outcome != null)
+    }
     Scaffold(bottomBar = {
         if (activePhoto != null) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onSave(multiple) },
-                        enabled = !state.busy && state.exports.size < state.photos.size,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    OpticalAction(
+                        onClick = { if (needsSizeCheck) onCheckSizes() else onSave(multiple) },
+                        enabled = !state.busy && (readyToSave || needsSizeCheck),
+                        modifier = Modifier.weight(1f),
+                        primary = true
                     ) {
-                        Text(stringResource(if (multiple) R.string.studio_save_batch else R.string.studio_save))
+                        Text(if (needsSizeCheck) "Check sizes"
+                            else stringResource(if (multiple) R.string.studio_save_batch else R.string.studio_save))
                     }
-                    FilledTonalButton(onShare, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Share")
+                    OpticalAction(onShare, enabled = !state.busy) {
+                        Text(if (multiple) "Share batch" else "Share")
                     }
                 }
             }
         }
     }, topBar = {
-        TopAppBar(
-            title = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.app_name))
-                    if (activePhoto != null) Text("${state.photos.size} QUEUED",
-                        style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                }
-            },
-            actions = {
-                if (activePhoto != null) TextButton(onClear, enabled = !state.busy) { Text("Clear") }
-                OutlinedButton(onPick, enabled = !state.busy, modifier = Modifier.padding(end = 12.dp).heightIn(min = 48.dp)) {
-                    Text(if (activePhoto == null) stringResource(R.string.studio_choose) else "+ Add")
+        OpticalHeader(stringResource(R.string.app_name), activePhoto?.let { "${state.photos.size} QUEUED" }) {
+            if (activePhoto != null) {
+                OpticalAction(onClear, enabled = !state.busy) { Text("Clear") }
+                OpticalAction(onPick, enabled = !state.busy) {
+                    Text("+ Add")
                 }
             }
-        )
+        }
     }) { insets ->
         Column(
             modifier = Modifier.fillMaxSize().padding(insets)
@@ -163,21 +179,19 @@ internal fun StudioContent(
         ) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow
+                shape = OpticalCut,
+                border = BorderStroke(1.dp, LocalDarkroomColors.current.hairlineStrong),
+                color = MaterialTheme.colorScheme.surface
             ) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(240.dp),
+                    modifier = Modifier.fillMaxWidth().height(if (activePhoto == null) 275.dp else 260.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val preview = state.preview ?: state.activePhoto?.thumbnail
                     if (preview == null) {
-                        TextButton(onPick, enabled = !state.busy) {
-                            Icon(Icons.Outlined.Image, null, tint = LocalDarkroomColors.current.amber)
-                            Text("Add photos", Modifier.padding(start = 8.dp))
-                        }
+                        EmptyViewfinder(onPick, !state.busy, stringResource(R.string.studio_choose))
                     } else {
-                        StudioViewfinder(preview, state.config)
+                        StudioViewfinder(preview, state.config, preparedOutput?.outputUri)
                     }
                 }
             }
@@ -187,12 +201,19 @@ internal fun StudioContent(
             val selectedExport = activePhoto?.let { state.exports[it.uriString] }
             activePhoto?.let { photo ->
                 Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                StudioReadout(photo, state.config)
+                StudioReadout(photo, state.config, preparedOutput?.outputBytes)
             }
             StudioSettings(state.config, !state.busy, onConfig)
+            if (state.prepared.isNotEmpty() && !state.busy) {
+                val ready = state.prepared.values.count { it.outcome != null }
+                OpticalAction(onResults, modifier = Modifier.fillMaxWidth()) {
+                    Text("Review sizes · $ready of ${state.photos.size} ready")
+                }
+            }
             if (activePhoto != null) {
-                if (multiple && selectedExport == null && state.exports.size < state.photos.size) {
-                    OutlinedButton(
+                if (multiple && selectedExport == null &&
+                    (!hasLimit || state.prepared[activePhoto.uriString]?.outcome != null)) {
+                    OpticalAction(
                         onClick = { onSave(false) },
                         enabled = !state.busy,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -248,6 +269,56 @@ internal fun StudioContent(
 }
 
 @Composable
+private fun ExportReview(
+    state: MainScreenUiState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onShare: (List<ExportOutcome>) -> Unit
+) {
+    val ready = state.photos.mapNotNull { state.prepared[it.photo.uriString]?.outcome }
+    val sharesAll = ready.size == state.photos.size
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = OpticalCut,
+        title = { Text("Export results") },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${ready.size} of ${state.photos.size} photos ready")
+                state.progress?.let { LinearProgressIndicator(progress = { it.completed.toFloat() / it.total }) }
+                state.photos.forEach { item ->
+                    val result = state.prepared[item.photo.uriString]
+                    Text(item.photo.displayName, style = MaterialTheme.typography.titleSmall)
+                    val outcome = result?.outcome
+                    val detail = when {
+                        outcome != null -> ImageMath.formatByteSize(outcome.outputBytes)
+                        result?.overLimitBytes != null -> "Over limit · ${ImageMath.formatByteSize(result.overLimitBytes)}"
+                        result != null -> "Couldn’t prepare this photo"
+                        else -> "Waiting to process"
+                    }
+                    Text(detail, fontFamily = FontFamily.Monospace)
+                }
+            }
+        },
+        confirmButton = {
+            OpticalAction({ onShare(ready) }, enabled = !state.busy && ready.isNotEmpty(), primary = true) {
+                Text(if (sharesAll) "Share" else "Share ready (${ready.size})")
+            }
+        },
+        dismissButton = {
+            Row {
+                if (!state.busy && !sharesAll && state.prepared.values.any {
+                    it.outcome == null && it.overLimitBytes == null
+                }) {
+                    OpticalAction(onRetry) { Text("Retry") }
+                }
+                OpticalAction(onDismiss) { Text("Done") }
+            }
+        }
+    )
+}
+
+@Composable
 private fun StudioFilmstrip(
     photos: List<StudioPhoto>,
     activeIndex: Int,
@@ -262,7 +333,7 @@ private fun StudioFilmstrip(
                 onClick = { onSelect(index) },
                 enabled = enabled,
                 modifier = Modifier.width(118.dp).height(56.dp),
-                shape = MaterialTheme.shapes.small,
+                shape = OpticalCut,
                 border = if (selected) BorderStroke(2.dp, LocalDarkroomColors.current.amber) else null
             ) {
                 Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically,
