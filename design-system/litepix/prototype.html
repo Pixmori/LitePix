@@ -1,0 +1,1739 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LitePix Studio — Precision Optical Darkroom Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --font-display: 'Archivo', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-body: 'Space Grotesk', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --radius-xs: 6px;
+      --radius-sm: 10px;
+      --radius-md: 14px;
+      --radius-lg: 18px;
+      --radius-phone: 42px;
+
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --fast: 180ms var(--ease-out);
+      --med: 280ms var(--ease-out);
+    }
+
+    html[data-theme="dark"] {
+      --canvas-bg: #050506;
+      --canvas-grid: rgba(255, 255, 255, 0.03);
+      --bg: #000000;
+      --surface-1: #0B0B0D;
+      --surface-2: #121216;
+      --surface-3: #1B1B21;
+      --surface-4: #26262E;
+      --ink: #FAFAFA;
+      --ink-2: #A1A1AA;
+      --ink-3: #63636E;
+      --hairline: rgba(255, 255, 255, 0.08);
+      --hairline-strong: rgba(255, 255, 255, 0.16);
+      --top-sheen: rgba(255, 255, 255, 0.06);
+      --primary: #F8FAFC;
+      --on-primary: #09090B;
+      --amber: #E5A93C;
+      --amber-tint: rgba(229, 169, 60, 0.14);
+      --emerald: #10B981;
+      --emerald-tint: rgba(16, 185, 129, 0.14);
+      --alert: #EF4444;
+      --alert-tint: rgba(239, 68, 68, 0.13);
+      --bezel: #16161A;
+      --bezel-ring: #2C2C34;
+    }
+
+    html[data-theme="light"] {
+      --canvas-bg: #EAEAEF;
+      --canvas-grid: rgba(0, 0, 0, 0.04);
+      --bg: #F6F6F8;
+      --surface-1: #FFFFFF;
+      --surface-2: #F0F0F3;
+      --surface-3: #E4E4E9;
+      --surface-4: #D4D4DC;
+      --ink: #09090B;
+      --ink-2: #52525B;
+      --ink-3: #8E8E98;
+      --hairline: rgba(9, 9, 11, 0.08);
+      --hairline-strong: rgba(9, 9, 11, 0.16);
+      --top-sheen: rgba(255, 255, 255, 0.8);
+      --primary: #111114;
+      --on-primary: #FAFAFA;
+      --amber: #C27803;
+      --amber-tint: rgba(194, 120, 3, 0.10);
+      --emerald: #059669;
+      --emerald-tint: rgba(5, 150, 105, 0.10);
+      --alert: #DC2626;
+      --alert-tint: rgba(220, 38, 38, 0.09);
+      --bezel: #DCDCE2;
+      --bezel-ring: #C8C8D0;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    ::selection {
+      background: var(--amber-tint);
+      color: var(--ink);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 2px;
+    }
+
+    body {
+      font-family: var(--font-body);
+      background-color: var(--canvas-bg);
+      background-image:
+        linear-gradient(to right, var(--canvas-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--canvas-grid) 1px, transparent 1px);
+      background-size: 32px 32px;
+      color: var(--ink);
+      min-height: 100dvh;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color var(--med), color var(--med);
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .studio-bar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 28px;
+      background: var(--surface-1);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-aperture {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--surface-3);
+      border: 1px solid var(--hairline-strong);
+      color: var(--amber);
+      display: grid;
+      place-items: center;
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .theme-switch {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-sm);
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .theme-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color var(--fast), color var(--fast);
+    }
+
+    .theme-btn[aria-pressed="true"] {
+      background: var(--surface-4);
+      color: var(--ink);
+    }
+
+    .stage {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 396px));
+      justify-content: center;
+      gap: 32px;
+    }
+
+    @media (max-width: 1240px) {
+      .stage { grid-template-columns: repeat(2, minmax(0, 396px)); }
+    }
+    @media (max-width: 840px) {
+      .stage { grid-template-columns: minmax(0, 396px); padding: 20px 12px 48px; }
+      .studio-bar { padding: 12px 16px; }
+    }
+
+    .screen-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .col-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 0 6px;
+    }
+
+    .col-title {
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .col-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    .phone {
+      width: 100%;
+      height: 836px;
+      border-radius: var(--radius-phone);
+      background: var(--bg);
+      border: 6px solid var(--bezel);
+      box-shadow: 0 0 0 1px var(--bezel-ring), 0 28px 60px rgba(0, 0, 0, 0.34);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .status-bar {
+      height: 36px;
+      padding: 10px 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    .cam-lens {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--bezel);
+      border: 1px solid var(--hairline-strong);
+    }
+
+    .status-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .app-top {
+      padding: 10px 20px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .app-name {
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+    }
+
+    .mode-chip {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--amber);
+      background: var(--amber-tint);
+      padding: 3px 7px;
+      border-radius: 4px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pill-btn {
+      appearance: none;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background-color var(--fast), transform var(--fast);
+    }
+
+    .pill-btn:hover { background: var(--surface-3); }
+    .pill-btn:active { transform: scale(0.97); }
+
+    .viewport {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--hairline-strong) transparent;
+    }
+
+    .viewfinder {
+      position: relative;
+      border-radius: var(--radius-md);
+      background: var(--surface-1);
+      border: 1px solid var(--hairline);
+      overflow: hidden;
+      box-shadow: inset 0 1px 0 var(--top-sheen);
+    }
+
+    .vf-stage {
+      position: relative;
+      height: 196px;
+      background: #08090B;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .vf-layer {
+      position: absolute;
+      inset: 0;
+      transition: transform var(--med);
+    }
+
+    .vf-stage.is-zoomed .vf-layer {
+      transform: scale(1.75);
+      transform-origin: 58% 44%;
+    }
+
+    .vf-after {
+      clip-path: inset(0 0 0 var(--split, 52%));
+    }
+
+    .reticle {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      border-color: rgba(255, 255, 255, 0.45);
+      border-style: solid;
+      pointer-events: none;
+      z-index: 3;
+    }
+    .reticle.tl { top: 10px; left: 10px; border-width: 1.5px 0 0 1.5px; }
+    .reticle.tr { top: 10px; right: 10px; border-width: 1.5px 1.5px 0 0; }
+    .reticle.bl { bottom: 10px; left: 10px; border-width: 0 0 1.5px 1.5px; }
+    .reticle.br { bottom: 10px; right: 10px; border-width: 0 1.5px 1.5px 0; }
+
+    .split-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: var(--split, 52%);
+      width: 1px;
+      background: rgba(255, 255, 255, 0.85);
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .split-handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      color: #09090B;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+    }
+
+    .split-input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: ew-resize;
+      z-index: 5;
+    }
+
+    .vf-hud-top {
+      position: absolute;
+      top: 12px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .hud-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.05em;
+      padding: 3px 7px;
+      border-radius: 4px;
+      background: rgba(9, 9, 11, 0.72);
+      color: #FAFAFA;
+    }
+
+    .loupe-btn {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      z-index: 6;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(9, 9, 11, 0.76);
+      color: #FAFAFA;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .loupe-btn[aria-pressed="true"] {
+      background: var(--amber);
+      color: #09090B;
+      border-color: var(--amber);
+    }
+
+    .filmstrip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border-top: 1px solid var(--hairline);
+      overflow-x: auto;
+    }
+
+    .film-item {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 10px 4px 4px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: var(--surface-1);
+      color: var(--ink-2);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color var(--fast), background-color var(--fast), color var(--fast);
+    }
+
+    .film-item[aria-selected="true"] {
+      background: var(--surface-3);
+      border-color: var(--hairline-strong);
+      color: var(--ink);
+    }
+
+    .film-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 5px;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .film-meta {
+      display: flex;
+      flex-direction: column;
+      text-align: left;
+    }
+
+    .film-name {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 500;
+    }
+
+    .film-size {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--ink-3);
+    }
+
+    .readout-card {
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-1);
+      border: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .readout-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+
+    .big-size {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .big-num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+
+    .big-unit {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .ratio-badge {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--emerald-tint);
+      color: var(--emerald);
+    }
+
+    .ratio-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+
+    .ratio-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--emerald);
+      transition: width var(--med);
+    }
+
+    .readout-foot {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    .deck {
+      border-radius: var(--radius-md);
+      background: var(--surface-1);
+      border: 1px solid var(--hairline);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .chip-btn {
+      appearance: none;
+      min-height: 36px;
+      padding: 0 6px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      font-family: var(--font-body);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all var(--fast);
+    }
+
+    .chip-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+
+    .dial-block {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .dial-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .dial-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+    }
+
+    .dial-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--amber);
+    }
+
+    .vernier-wrap {
+      position: relative;
+      padding: 8px 0 4px;
+    }
+
+    .vernier-ticks {
+      display: flex;
+      justify-content: space-between;
+      padding: 0 6px;
+      margin-bottom: 6px;
+      pointer-events: none;
+    }
+
+    .vernier-ticks span {
+      width: 1px;
+      height: 6px;
+      background: var(--hairline-strong);
+    }
+
+    .vernier-ticks span.major {
+      height: 10px;
+      background: var(--ink-2);
+    }
+
+    .range-track {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .range-track::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--amber);
+      border: 2px solid var(--surface-1);
+      box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+    }
+
+    .split-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .mini-seg {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .mini-btn {
+      appearance: none;
+      min-height: 34px;
+      border-radius: 7px;
+      border: 1px solid var(--hairline);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all var(--fast);
+    }
+
+    .mini-btn[aria-pressed="true"] {
+      background: var(--surface-4);
+      color: var(--ink);
+      border-color: var(--hairline-strong);
+    }
+
+    .action-pair {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    .cta-primary {
+      appearance: none;
+      min-height: 48px;
+      padding: 0 16px;
+      border: none;
+      border-radius: var(--radius-sm);
+      background: var(--primary);
+      color: var(--on-primary);
+      font-family: var(--font-body);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: opacity var(--fast), transform var(--fast), background-color var(--fast);
+    }
+
+    .cta-primary:hover { opacity: 0.92; }
+    .cta-primary:active { transform: scale(0.985); }
+    .cta-primary.done { background: var(--emerald); color: #FFFFFF; }
+
+    .cta-secondary {
+      appearance: none;
+      min-height: 48px;
+      padding: 0 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-2);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .radar-card {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--hairline);
+      background: var(--surface-1);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .radar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .radar-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--alert-tint);
+      color: var(--alert);
+    }
+
+    .radar-status.clean {
+      background: var(--emerald-tint);
+      color: var(--emerald);
+    }
+
+    .geo-grid {
+      position: relative;
+      height: 88px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--hairline);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+    }
+
+    .geo-coords {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      z-index: 2;
+    }
+
+    .geo-latlng {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--alert);
+    }
+
+    .geo-latlng.clean {
+      color: var(--emerald);
+    }
+
+    .geo-place {
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    .radar-target {
+      width: 56px;
+      height: 56px;
+      color: var(--alert);
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+
+    .radar-target.clean {
+      color: var(--emerald);
+    }
+
+    .scrub-list {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--hairline);
+      background: var(--surface-1);
+      overflow: hidden;
+    }
+
+    .scrub-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--hairline);
+      gap: 12px;
+      min-height: 56px;
+    }
+
+    .scrub-row:last-child {
+      border-bottom: none;
+    }
+
+    .scrub-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .scrub-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .scrub-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .scrub-val.redacted {
+      text-decoration: line-through;
+      color: var(--ink-3);
+    }
+
+    .check-pill {
+      appearance: none;
+      min-width: 68px;
+      height: 30px;
+      border-radius: 6px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-2);
+      color: var(--ink-2);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all var(--fast);
+    }
+
+    .check-pill[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+
+    .ledger-hero {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--hairline);
+      background: var(--surface-1);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ledger-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+    }
+
+    .ledger-bar {
+      display: flex;
+      height: 6px;
+      border-radius: 999px;
+      overflow: hidden;
+      gap: 2px;
+      background: var(--surface-3);
+    }
+
+    .seg-webp { width: 58%; background: var(--emerald); }
+    .seg-jpg { width: 28%; background: var(--amber); }
+    .seg-exif { width: 14%; background: var(--ink-2); }
+
+    .ledger-legend {
+      display: flex;
+      gap: 14px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-2);
+    }
+
+    .dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      margin-right: 4px;
+    }
+
+    .recipe-card {
+      border-radius: var(--radius-md);
+      border: 1px solid var(--hairline);
+      background: var(--surface-1);
+      overflow: hidden;
+    }
+
+    .recipe-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--hairline);
+      gap: 10px;
+    }
+
+    .recipe-row:last-child { border-bottom: none; }
+
+    .recipe-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .recipe-spec {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-2);
+      margin-top: 2px;
+    }
+
+    .apply-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--amber);
+      background: var(--amber-tint);
+      padding: 4px 8px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+
+    .section-title {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--ink-2);
+      margin-top: 2px;
+    }
+
+    .offline-pill {
+      padding: 11px 13px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    .bottom-dock {
+      height: 68px;
+      padding: 6px 14px 8px;
+      background: var(--surface-1);
+      border-top: 1px solid var(--hairline);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .dock-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border-radius: 10px;
+      color: var(--ink-3);
+      font-size: 11px;
+      font-weight: 500;
+      min-height: 48px;
+    }
+
+    .dock-item.active {
+      color: var(--ink);
+      background: var(--surface-3);
+    }
+
+    .gesture-bar {
+      height: 16px;
+      display: grid;
+      place-items: center;
+      background: var(--surface-1);
+      flex-shrink: 0;
+    }
+
+    .gesture-pill {
+      width: 108px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--hairline-strong);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="studio-bar">
+    <div class="studio-brand">
+      <div class="brand-aperture" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="m14.31 8 5.74 9.94M9.69 8h11.48M7.38 12l5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83M16.62 12l-5.74 9.94" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">LitePix Studio · Optical Darkroom Prototype</div>
+        <div class="brand-sub">Batch Queue · Target Size Presets · 1:1 Loupe · Granular EXIF Scrubbing · Clean Share</div>
+      </div>
+    </div>
+
+    <div class="theme-switch" role="group" aria-label="Theme switcher">
+      <button type="button" class="theme-btn" id="btn-dark" aria-pressed="true">Obsidian Dark</button>
+      <button type="button" class="theme-btn" id="btn-light" aria-pressed="false">Gallery Light</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- SCREEN 1: DARKROOM COMPRESS STUDIO -->
+    <section class="screen-col" aria-label="Studio Compress Screen">
+      <div class="col-header">
+        <h2 class="col-title">01 / Darkroom Studio</h2>
+        <span class="col-tag">BATCH · LOUPE · TARGET</span>
+      </div>
+
+      <div class="phone">
+        <div class="status-bar">
+          <span>09:41</span>
+          <span class="cam-lens" aria-hidden="true"></span>
+          <span class="status-right" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></svg>
+            <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg>
+          </span>
+        </div>
+
+        <div class="app-top">
+          <div class="brand-lockup">
+            <h1 class="app-name">LitePix</h1>
+            <span class="mode-chip">3 QUEUED</span>
+          </div>
+          <div class="top-actions">
+            <button type="button" class="pill-btn" id="btn-add-batch">+ Add</button>
+          </div>
+        </div>
+
+        <div class="viewport">
+          <div class="viewfinder">
+            <div class="vf-stage" id="vf-stage" style="--split: 52%;">
+              <div class="reticle tl"></div>
+              <div class="reticle tr"></div>
+              <div class="reticle bl"></div>
+              <div class="reticle br"></div>
+
+              <div class="vf-layer">
+                <svg width="100%" height="100%" viewBox="0 0 360 196" preserveAspectRatio="xMidYMid slice" aria-label="Studio photo preview">
+                  <defs>
+                    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#1E2530" />
+                      <stop offset="65%" stop-color="#11141B" />
+                      <stop offset="100%" stop-color="#090A0D" />
+                    </linearGradient>
+                  </defs>
+                  <rect width="360" height="196" fill="url(#dusk)" />
+                  <circle cx="244" cy="60" r="22" fill="#E5A93C" opacity="0.85" />
+                  <polygon points="0,196 105,68 198,196" fill="#1F242D" />
+                  <polygon points="105,68 198,196 232,196 132,68" fill="#323946" />
+                  <polygon points="158,196 266,86 360,196" fill="#141820" />
+                  <line x1="0" y1="158" x2="360" y2="158" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+                </svg>
+              </div>
+              <div class="vf-layer vf-after">
+                <svg width="100%" height="100%" viewBox="0 0 360 196" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <rect width="360" height="196" fill="url(#dusk)" />
+                  <circle cx="244" cy="60" r="22" fill="#E5A93C" opacity="0.85" />
+                  <polygon points="0,196 105,68 198,196" fill="#1F242D" />
+                  <polygon points="105,68 198,196 232,196 132,68" fill="#323946" />
+                  <polygon points="158,196 266,86 360,196" fill="#141820" />
+                  <line x1="0" y1="158" x2="360" y2="158" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+                </svg>
+              </div>
+
+              <div class="vf-hud-top">
+                <span class="hud-tag" id="hud-file">IMG_4082 · P3</span>
+                <span class="hud-tag" id="hud-fmt">WEBP · CLEAN</span>
+              </div>
+
+              <div class="split-line">
+                <div class="split-handle">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M8 9l-3 3 3 3M16 9l3 3-3 3"/></svg>
+                </div>
+              </div>
+              <input type="range" class="split-input" id="split-slider" min="12" max="88" value="52" aria-label="Before and after split" />
+
+              <button type="button" class="loupe-btn" id="btn-loupe" aria-pressed="false">1:1 Loupe</button>
+            </div>
+
+            <div class="filmstrip" role="listbox" aria-label="Queued photos">
+              <button type="button" class="film-item" data-name="IMG_4082" data-kb="4280" data-w="4032" data-h="3024" aria-selected="true">
+                <span class="film-thumb" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" fill="#1E2530"/><circle cx="20" cy="8" r="4" fill="#E5A93C"/><polygon points="0,28 11,10 22,28" fill="#323946"/></svg>
+                </span>
+                <span class="film-meta">
+                  <span class="film-name">IMG_4082</span>
+                  <span class="film-size">4.28 MB</span>
+                </span>
+              </button>
+              <button type="button" class="film-item" data-name="RAW_0194" data-kb="6840" data-w="5472" data-h="3648" aria-selected="false">
+                <span class="film-thumb" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" fill="#171B22"/><rect x="4" y="6" width="20" height="16" fill="#272D38"/><circle cx="14" cy="14" r="4" fill="#94A3B8"/></svg>
+                </span>
+                <span class="film-meta">
+                  <span class="film-name">RAW_0194</span>
+                  <span class="film-size">6.84 MB</span>
+                </span>
+              </button>
+              <button type="button" class="film-item" data-name="DOC_SCAN" data-kb="3120" data-w="3024" data-h="4032" aria-selected="false">
+                <span class="film-thumb" aria-hidden="true">
+                  <svg width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" fill="#18181B"/><line x1="6" y1="9" x2="22" y2="9" stroke="#71717A" stroke-width="2"/><line x1="6" y1="14" x2="20" y2="14" stroke="#71717A" stroke-width="2"/><line x1="6" y1="19" x2="16" y2="19" stroke="#71717A" stroke-width="2"/></svg>
+                </span>
+                <span class="film-meta">
+                  <span class="film-name">DOC_SCAN</span>
+                  <span class="film-size">3.12 MB</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="readout-card">
+            <div class="readout-top">
+              <div class="big-size">
+                <span class="big-num" id="est-num">342</span>
+                <span class="big-unit" id="est-unit">KB</span>
+              </div>
+              <span class="ratio-badge" id="ratio-badge">-92.0%</span>
+            </div>
+            <div class="ratio-track">
+              <div class="ratio-fill" id="ratio-fill" style="width: 8%;"></div>
+            </div>
+            <div class="readout-foot">
+              <span id="orig-foot">ORIG 4.28 MB · 4032×3024</span>
+              <span id="out-foot">OUT 1920×1440</span>
+            </div>
+          </div>
+
+          <div class="deck">
+            <div class="preset-row" role="group" aria-label="Target size presets">
+              <button type="button" class="chip-btn preset-btn" data-q="55" data-dim="1080" data-fmt="WebP" aria-pressed="false">&lt;200KB</button>
+              <button type="button" class="chip-btn preset-btn" data-q="72" data-dim="1440" data-fmt="WebP" aria-pressed="false">&lt;500KB</button>
+              <button type="button" class="chip-btn preset-btn" data-q="80" data-dim="1920" data-fmt="WebP" aria-pressed="true">Balanced</button>
+              <button type="button" class="chip-btn preset-btn" data-q="92" data-dim="4032" data-fmt="JPEG" aria-pressed="false">Archive</button>
+            </div>
+
+            <div class="dial-block">
+              <div class="dial-head">
+                <label class="dial-label" for="quality-slider">Compression Quality</label>
+                <span class="dial-val" id="quality-val">80%</span>
+              </div>
+              <div class="vernier-wrap">
+                <div class="vernier-ticks" aria-hidden="true">
+                  <span class="major"></span><span></span><span></span><span></span><span></span>
+                  <span class="major"></span><span></span><span></span><span></span><span></span>
+                  <span class="major"></span><span></span><span></span><span></span><span></span>
+                  <span class="major"></span><span></span><span></span><span></span><span></span>
+                  <span class="major"></span>
+                </div>
+                <input type="range" class="range-track" id="quality-slider" min="15" max="100" value="80" />
+              </div>
+            </div>
+
+            <div class="split-controls">
+              <div class="mini-seg" role="group" aria-label="Resolution">
+                <button type="button" class="mini-btn dim-btn" data-dim="4032" aria-pressed="false">Orig</button>
+                <button type="button" class="mini-btn dim-btn" data-dim="1920" aria-pressed="true">1920</button>
+                <button type="button" class="mini-btn dim-btn" data-dim="1080" aria-pressed="false">1080</button>
+              </div>
+              <div class="mini-seg" role="group" aria-label="Format">
+                <button type="button" class="mini-btn fmt-btn" data-fmt="WebP" data-mult="0.72" aria-pressed="true">WebP</button>
+                <button type="button" class="mini-btn fmt-btn" data-fmt="JPEG" data-mult="1.0" aria-pressed="false">JPEG</button>
+                <button type="button" class="mini-btn fmt-btn" data-fmt="PNG" data-mult="2.4" aria-pressed="false">PNG</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="action-pair">
+            <button type="button" class="cta-primary" id="btn-export-batch">
+              <span id="export-label">Export 3 Photos (1.14 MB)</span>
+            </button>
+            <button type="button" class="cta-secondary" id="btn-clean-share" title="Export & Share without saving extra copy">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+              Share
+            </button>
+          </div>
+        </div>
+
+        <nav class="bottom-dock" aria-label="Primary navigation">
+          <div class="dock-item active">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+            <span>Studio</span>
+          </div>
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Privacy</span>
+          </div>
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Lab</span>
+          </div>
+        </nav>
+        <div class="gesture-bar"><span class="gesture-pill"></span></div>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: PRIVACY VAULT & GRANULAR EXIF SCRUBBER -->
+    <section class="screen-col" aria-label="Privacy Vault Screen">
+      <div class="col-header">
+        <h2 class="col-title">02 / Privacy Vault</h2>
+        <span class="col-tag">GPS RADAR · GRANULAR SCRUB</span>
+      </div>
+
+      <div class="phone">
+        <div class="status-bar">
+          <span>09:41</span>
+          <span class="cam-lens" aria-hidden="true"></span>
+          <span class="status-right" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></svg>
+            <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg>
+          </span>
+        </div>
+
+        <div class="app-top">
+          <div class="brand-lockup">
+            <h1 class="app-name">Privacy Vault</h1>
+          </div>
+          <button type="button" class="pill-btn" id="btn-reset-exif">Reset</button>
+        </div>
+
+        <div class="viewport">
+          <div class="radar-card">
+            <div class="radar-head">
+              <div>
+                <div class="mono" style="font-size: 13px; font-weight: 600;">IMG_4082.JPG</div>
+                <div class="mono" style="font-size: 11px; color: var(--ink-2);" id="exif-summary">14 metadata tags · 4.28 MB</div>
+              </div>
+              <span class="radar-status" id="radar-status">EXPOSED</span>
+            </div>
+
+            <div class="geo-grid">
+              <div class="geo-coords">
+                <span class="geo-latlng" id="geo-latlng">31.2304° N, 121.4737° E</span>
+                <span class="geo-place" id="geo-place">Altitude 18.4 m · GPS coordinates embedded</span>
+              </div>
+              <svg class="radar-target" id="radar-target" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="28" cy="28" r="22" opacity="0.3" />
+                <circle cx="28" cy="28" r="13" opacity="0.55" />
+                <line x1="28" y1="2" x2="28" y2="54" opacity="0.3" />
+                <line x1="2" y1="28" x2="54" y2="28" opacity="0.3" />
+                <circle cx="28" cy="28" r="3.5" fill="currentColor" />
+              </svg>
+            </div>
+          </div>
+
+          <span class="section-title">Select Fields to Scrub</span>
+
+          <div class="scrub-list">
+            <div class="scrub-row">
+              <div class="scrub-info">
+                <span class="scrub-title">GPS &amp; Altitude</span>
+                <span class="scrub-val" data-field="gps">31.2304° N, 121.4737° E · 18.4 m</span>
+              </div>
+              <button type="button" class="check-pill scrub-toggle" data-key="gps" aria-pressed="true">Scrub</button>
+            </div>
+            <div class="scrub-row">
+              <div class="scrub-info">
+                <span class="scrub-title">Device &amp; Lens ID</span>
+                <span class="scrub-val" data-field="device">Pixel 9 Pro · 24mm f/1.7</span>
+              </div>
+              <button type="button" class="check-pill scrub-toggle" data-key="device" aria-pressed="true">Scrub</button>
+            </div>
+            <div class="scrub-row">
+              <div class="scrub-info">
+                <span class="scrub-title">Capture Timestamp</span>
+                <span class="scrub-val" data-field="time">2026-11-18 14:22:09 UTC+8</span>
+              </div>
+              <button type="button" class="check-pill scrub-toggle" data-key="time" aria-pressed="true">Scrub</button>
+            </div>
+            <div class="scrub-row">
+              <div class="scrub-info">
+                <span class="scrub-title">Color Profile (ICC)</span>
+                <span class="scrub-val" data-field="icc">Display P3 · Preserved by default</span>
+              </div>
+              <button type="button" class="check-pill scrub-toggle" data-key="icc" aria-pressed="false">Keep</button>
+            </div>
+          </div>
+
+          <div class="action-pair">
+            <button type="button" class="cta-primary" id="btn-scrub-save">
+              <span id="scrub-btn-text">Scrub Selected &amp; Save</span>
+            </button>
+            <button type="button" class="cta-secondary" id="btn-scrub-share">Clean Share</button>
+          </div>
+        </div>
+
+        <nav class="bottom-dock" aria-label="Primary navigation">
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+            <span>Studio</span>
+          </div>
+          <div class="dock-item active">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Privacy</span>
+          </div>
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Lab</span>
+          </div>
+        </nav>
+        <div class="gesture-bar"><span class="gesture-pill"></span></div>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: DARKROOM LAB & STORAGE LEDGER -->
+    <section class="screen-col" aria-label="Lab and Ledger Screen">
+      <div class="col-header">
+        <h2 class="col-title">03 / Darkroom Lab</h2>
+        <span class="col-tag">RECIPES · LEDGER · OFFLINE</span>
+      </div>
+
+      <div class="phone">
+        <div class="status-bar">
+          <span>09:41</span>
+          <span class="cam-lens" aria-hidden="true"></span>
+          <span class="status-right" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 20h.01M7 20v-4M12 20v-8M17 20V8M22 4v16"/></svg>
+            <svg width="15" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg>
+          </span>
+        </div>
+
+        <div class="app-top">
+          <div class="brand-lockup">
+            <h1 class="app-name">Lab</h1>
+          </div>
+          <button type="button" class="pill-btn" id="btn-clear-ledger">Clear Log</button>
+        </div>
+
+        <div class="viewport">
+          <div class="ledger-hero">
+            <div class="ledger-top">
+              <div>
+                <div style="font-size: 11px; color: var(--ink-2);">Storage Reclaimed</div>
+                <div class="big-size" style="margin-top: 2px;">
+                  <span class="big-num" id="ledger-total">42.6</span>
+                  <span class="big-unit">MB</span>
+                </div>
+              </div>
+              <span class="ratio-badge" id="ledger-count">18 exports</span>
+            </div>
+
+            <div class="ledger-bar" aria-hidden="true">
+              <div class="seg-webp"></div>
+              <div class="seg-jpg"></div>
+              <div class="seg-exif"></div>
+            </div>
+
+            <div class="ledger-legend">
+              <span><i class="dot" style="background: var(--emerald);"></i>WebP 58%</span>
+              <span><i class="dot" style="background: var(--amber);"></i>JPEG 28%</span>
+              <span><i class="dot" style="background: var(--ink-2);"></i>EXIF 14%</span>
+            </div>
+          </div>
+
+          <span class="section-title">Saved Darkroom Recipes</span>
+          <div class="recipe-card">
+            <div class="recipe-row">
+              <div>
+                <div class="recipe-name">Social &amp; Messaging</div>
+                <div class="recipe-spec">1440px · WebP 78% · Strip GPS &amp; Device</div>
+              </div>
+              <span class="apply-tag">Default</span>
+            </div>
+            <div class="recipe-row">
+              <div>
+                <div class="recipe-name">Document / ID Scan</div>
+                <div class="recipe-spec">1200px · JPEG 70% · Keep Date</div>
+              </div>
+              <span class="apply-tag">Preset</span>
+            </div>
+          </div>
+
+          <span class="section-title">Recent Exports</span>
+          <div class="recipe-card" id="recent-list">
+            <div class="recipe-row">
+              <div style="min-width:0;">
+                <div class="recipe-name">Batch_03_Photos.webp</div>
+                <div class="recipe-spec">14.24 MB → 1.14 MB · 3 files</div>
+              </div>
+              <span class="ratio-badge">-92%</span>
+            </div>
+            <div class="recipe-row">
+              <div style="min-width:0;">
+                <div class="recipe-name">Passport_Scan.jpg</div>
+                <div class="recipe-spec">3.10 MB → 420 KB · EXIF scrubbed</div>
+              </div>
+              <span class="ratio-badge">-86%</span>
+            </div>
+          </div>
+
+          <div class="offline-pill">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            <span>0 permissions · No internet access · 100% on-device MediaStore processing</span>
+          </div>
+        </div>
+
+        <nav class="bottom-dock" aria-label="Primary navigation">
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+            <span>Studio</span>
+          </div>
+          <div class="dock-item">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>Privacy</span>
+          </div>
+          <div class="dock-item active">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>Lab</span>
+          </div>
+        </nav>
+        <div class="gesture-bar"><span class="gesture-pill"></span></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const html = document.documentElement;
+    const btnDark = document.getElementById('btn-dark');
+    const btnLight = document.getElementById('btn-light');
+
+    function setTheme(mode) {
+      html.setAttribute('data-theme', mode);
+      btnDark.setAttribute('aria-pressed', mode === 'dark');
+      btnLight.setAttribute('aria-pressed', mode === 'light');
+    }
+
+    btnDark.addEventListener('click', () => setTheme('dark'));
+    btnLight.addEventListener('click', () => setTheme('light'));
+
+    const vfStage = document.getElementById('vf-stage');
+    const splitSlider = document.getElementById('split-slider');
+    const btnLoupe = document.getElementById('btn-loupe');
+    const hudFile = document.getElementById('hud-file');
+    const hudFmt = document.getElementById('hud-fmt');
+
+    splitSlider.addEventListener('input', (e) => {
+      vfStage.style.setProperty('--split', e.target.value + '%');
+    });
+
+    btnLoupe.addEventListener('click', () => {
+      const zoomed = vfStage.classList.toggle('is-zoomed');
+      btnLoupe.setAttribute('aria-pressed', String(zoomed));
+      btnLoupe.textContent = zoomed ? '1:1 Active' : '1:1 Loupe';
+    });
+
+    let studio = {
+      name: 'IMG_4082',
+      origKB: 4280,
+      w: 4032,
+      h: 3024,
+      quality: 80,
+      dim: 1920,
+      fmt: 'WebP',
+      mult: 0.72
+    };
+
+    const estNum = document.getElementById('est-num');
+    const estUnit = document.getElementById('est-unit');
+    const ratioBadge = document.getElementById('ratio-badge');
+    const ratioFill = document.getElementById('ratio-fill');
+    const origFoot = document.getElementById('orig-foot');
+    const outFoot = document.getElementById('out-foot');
+    const qualityVal = document.getElementById('quality-val');
+    const qualitySlider = document.getElementById('quality-slider');
+    const exportLabel = document.getElementById('export-label');
+
+    function updateStudio() {
+      const targetW = Math.min(studio.w, studio.dim);
+      const targetH = Math.round(targetW * (studio.h / studio.w));
+      const scaleFactor = Math.pow(targetW / studio.w, 1.85);
+      const qFactor = studio.fmt === 'PNG' ? 0.56 : (0.12 + (studio.quality / 100) * 0.45);
+      const estKB = Math.max(42, Math.round(studio.origKB * scaleFactor * qFactor * studio.mult));
+      const pct = Math.max(1, ((studio.origKB - estKB) / studio.origKB) * 100);
+
+      if (estKB >= 1024) {
+        estNum.textContent = (estKB / 1024).toFixed(2);
+        estUnit.textContent = 'MB';
+      } else {
+        estNum.textContent = estKB;
+        estUnit.textContent = 'KB';
+      }
+
+      const origMB = (studio.origKB / 1024).toFixed(2);
+      ratioBadge.textContent = '-' + pct.toFixed(1) + '%';
+      ratioFill.style.width = Math.max(4, 100 - pct) + '%';
+      origFoot.textContent = `ORIG ${origMB} MB · ${studio.w}×${studio.h}`;
+      outFoot.textContent = `OUT ${targetW}×${targetH}`;
+      qualityVal.textContent = studio.quality + '%';
+      hudFile.textContent = `${studio.name} · P3`;
+      hudFmt.textContent = `${studio.fmt.toUpperCase()} · CLEAN`;
+
+      const batchEstMB = ((estKB * 2.8) / 1024).toFixed(2);
+      exportLabel.textContent = `Export 3 Photos (${batchEstMB} MB)`;
+    }
+
+    document.querySelectorAll('.film-item').forEach((item) => {
+      item.addEventListener('click', () => {
+        document.querySelectorAll('.film-item').forEach((el) => el.setAttribute('aria-selected', 'false'));
+        item.setAttribute('aria-selected', 'true');
+        studio.name = item.dataset.name;
+        studio.origKB = Number(item.dataset.kb);
+        studio.w = Number(item.dataset.w);
+        studio.h = Number(item.dataset.h);
+        updateStudio();
+      });
+    });
+
+    qualitySlider.addEventListener('input', (e) => {
+      studio.quality = Number(e.target.value);
+      document.querySelectorAll('.preset-btn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      updateStudio();
+    });
+
+    document.querySelectorAll('.dim-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.dim-btn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        studio.dim = Number(btn.dataset.dim);
+        updateStudio();
+      });
+    });
+
+    document.querySelectorAll('.fmt-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.fmt-btn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        studio.fmt = btn.dataset.fmt;
+        studio.mult = Number(btn.dataset.mult);
+        updateStudio();
+      });
+    });
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.preset-btn').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+        btn.setAttribute('aria-pressed', 'true');
+        studio.quality = Number(btn.dataset.q);
+        studio.dim = Number(btn.dataset.dim);
+        studio.fmt = btn.dataset.fmt;
+        studio.mult = studio.fmt === 'WebP' ? 0.72 : 1.0;
+        qualitySlider.value = studio.quality;
+        updateStudio();
+      });
+    });
+
+    const btnExportBatch = document.getElementById('btn-export-batch');
+    btnExportBatch.addEventListener('click', () => {
+      btnExportBatch.classList.add('done');
+      exportLabel.textContent = 'Saved 3 Photos to Pictures/LitePix';
+      setTimeout(() => {
+        btnExportBatch.classList.remove('done');
+        updateStudio();
+      }, 1700);
+    });
+
+    const scrubToggles = document.querySelectorAll('.scrub-toggle');
+    scrubToggles.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const active = btn.getAttribute('aria-pressed') !== 'true';
+        btn.setAttribute('aria-pressed', String(active));
+        btn.textContent = active ? 'Scrub' : 'Keep';
+      });
+    });
+
+    const btnScrubSave = document.getElementById('btn-scrub-save');
+    const scrubBtnText = document.getElementById('scrub-btn-text');
+    const btnResetExif = document.getElementById('btn-reset-exif');
+    const radarStatus = document.getElementById('radar-status');
+    const geoLatLng = document.getElementById('geo-latlng');
+    const geoPlace = document.getElementById('geo-place');
+    const radarTarget = document.getElementById('radar-target');
+    const exifSummary = document.getElementById('exif-summary');
+
+    btnScrubSave.addEventListener('click', () => {
+      const gpsScrubbed = document.querySelector('.scrub-toggle[data-key="gps"]').getAttribute('aria-pressed') === 'true';
+      if (gpsScrubbed) {
+        radarStatus.textContent = 'CLEAN';
+        radarStatus.classList.add('clean');
+        geoLatLng.textContent = 'REDACTED · NO GPS';
+        geoLatLng.classList.add('clean');
+        geoPlace.textContent = 'Location & altitude stripped from output';
+        radarTarget.classList.add('clean');
+      }
+      scrubToggles.forEach((btn) => {
+        if (btn.getAttribute('aria-pressed') === 'true') {
+          const valEl = document.querySelector(`.scrub-val[data-field="${btn.dataset.key}"]`);
+          if (valEl) valEl.classList.add('redacted');
+        }
+      });
+      exifSummary.textContent = 'Clean copy saved · ICC preserved';
+      btnScrubSave.classList.add('done');
+      scrubBtnText.textContent = 'Clean Copy Saved';
+    });
+
+    btnResetExif.addEventListener('click', () => {
+      radarStatus.textContent = 'EXPOSED';
+      radarStatus.classList.remove('clean');
+      geoLatLng.textContent = '31.2304° N, 121.4737° E';
+      geoLatLng.classList.remove('clean');
+      geoPlace.textContent = 'Altitude 18.4 m · GPS coordinates embedded';
+      radarTarget.classList.remove('clean');
+      document.querySelectorAll('.scrub-val').forEach((el) => el.classList.remove('redacted'));
+      exifSummary.textContent = '14 metadata tags · 4.28 MB';
+      btnScrubSave.classList.remove('done');
+      scrubBtnText.textContent = 'Scrub Selected & Save';
+    });
+
+    document.getElementById('btn-clear-ledger').addEventListener('click', () => {
+      document.getElementById('recent-list').innerHTML = '<div class="recipe-row"><span class="recipe-spec">No recent exports</span></div>';
+      document.getElementById('ledger-total').textContent = '0.0';
+      document.getElementById('ledger-count').textContent = '0 exports';
+    });
+
+    updateStudio();
+  </script>
+</body>
+</html>
