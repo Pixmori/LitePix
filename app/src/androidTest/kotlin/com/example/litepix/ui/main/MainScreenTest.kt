@@ -3,24 +3,26 @@ package com.example.litepix.ui.main
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import org.junit.Before
+import androidx.compose.ui.test.performClick
+import com.example.litepix.ui.theme.LitePixTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** UI tests for [com.example.litepix.ui.main.MainScreen]. */
 class MainScreenTest {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-  @Before
-  fun setup() {
-    composeTestRule.setContent { MainScreen(FAKE_DATA) }
-  }
-
   @Test
-  fun firstItem_exists() {
-    FAKE_DATA.forEach { composeTestRule.onNodeWithText("Hello $it!").assertExists() }
+  fun emptyStudioOffersPhotoSelectionBeforeSave() {
+    var pickerRequested = false
+    composeTestRule.setContent {
+      LitePixTheme {
+        StudioContent(MainScreenUiState(), onPick = { pickerRequested = true }, onSelect = {}, onSave = {})
+      }
+    }
+    composeTestRule.onNodeWithText("Compress and save").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Choose photos").performClick()
+    composeTestRule.runOnIdle { assertTrue(pickerRequested) }
   }
 }
-
-private val FAKE_DATA = listOf("Sample1", "Sample2", "Sample3")

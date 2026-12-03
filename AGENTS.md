@@ -24,9 +24,9 @@ This repository houses **LitePix**, an offline-first Android image compression a
 
 ## 2. Hard Product & Google Play Compliance Constraints
 
-- **Zero Permissions Policy:** Do **not** add `<uses-permission>` entries to `app/src/main/AndroidManifest.xml` (no `INTERNET`, no `READ_MEDIA_IMAGES`, no `READ_EXTERNAL_STORAGE`, no `MANAGE_EXTERNAL_STORAGE`).
+- **Offline Permissions Policy:** The main manifest may declare `WRITE_EXTERNAL_STORAGE` with `maxSdkVersion=28` for Android 9 gallery export. Do not add network, read-storage, or broad media permissions.
   - Image picking must use Jetpack Photo Picker (`PickVisualMedia` / `PickMultipleVisualMedia`).
-  - Gallery writes must use `MediaStore.Images.Media` (`minSdk = 29` scoped storage).
+  - Gallery writes must use `MediaStore.Images.Media`, with scoped storage on API 29+ and a legacy Pictures path on API 28.
   - Temporary sharing must use `FileProvider` backed by `cacheDir/shared/` (`res/xml/file_paths.xml`).
 - **No Network / Tracking SDKs:** Do not add analytics, crash-reporting, ad SDKs, or any library that pulls in `INTERNET` permission via manifest merger.
 - **No Native `.so` Libraries:** Keep image processing on Android platform APIs (`BitmapFactory`, `Bitmap`, `Matrix`, `androidx.exifinterface`) so 16 KB memory page-size compatibility is guaranteed and APK/AAB size remains minimal.

@@ -1,3 +1,27 @@
 <resources>
     <string name="app_name">LitePix</string>
+    <string name="studio_title">Darkroom Studio</string>
+    <string name="studio_choose">Choose photos</string>
+    <string name="studio_change_photos">Change selection</string>
+    <string name="studio_preview">Selected photo preview</string>
+    <string name="studio_image_metrics">%1$d × %2$d · %3$s</string>
+    <string name="studio_balanced">Balanced · WebP · Up to 1920 px · EXIF removed</string>
+    <string name="studio_save">Compress and save</string>
+    <string name="studio_save_batch">Compress and save batch</string>
+    <string name="studio_save_selected">Save selected photo</string>
+    <string name="studio_queue_photo">Photo %1$d, %2$s</string>
+    <string name="studio_export_progress">Processing %1$d of %2$d</string>
+    <string name="studio_batch_saved">Saved %1$d of %2$d photos to Pictures/LitePix</string>
+    <string name="studio_too_many_photos">Choose up to 20 photos at a time.</string>
+    <string name="studio_storage_permission_required">To save photos on Android 9, allow storage access in Settings.</string>
+    <string name="studio_saved">Saved to Pictures/LitePix\n%1$s · %2$s</string>
+    <string name="photo_open_failed">Couldn’t open this photo. Choose another image.</string>
+    <plurals name="studio_unreadable_photos">
+        <item quantity="one">%d photo couldn’t be opened.</item>
+        <item quantity="other">%d photos couldn’t be opened.</item>
+    </plurals>
+    <plurals name="studio_save_failures">
+        <item quantity="one">%d photo couldn’t be saved. Try again.</item>
+        <item quantity="other">%d photos couldn’t be saved. Try again.</item>
+    </plurals>
 </resources>
