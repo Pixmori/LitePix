@@ -4,7 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -35,21 +39,49 @@ data class ExportOutcome(
 )
 
 object ImageProcessor {
-    suspend fun compressionPreview(source: Bitmap, config: CompressionConfig): Bitmap? =
+    suspend fun compressionPreview(
+        source: Bitmap,
+        config: CompressionConfig,
+        exifReport: ExifMetadataReport = ExifMetadataReport()
+    ): Bitmap? =
         withContext(Dispatchers.IO) {
+            val cropped = applyCrop(source, config)
             val (width, height) = ImageMath.calculateTargetDimensions(
-                source.width, source.height, config.resolution.maxEdgePx
+                cropped.width, cropped.height, config.resolution.maxEdgePx
             )
-            val scaled = Bitmap.createScaledBitmap(source, width, height, true)
+            val scaled = Bitmap.createScaledBitmap(cropped, width, height, true)
+            if (cropped !== source && cropped !== scaled) cropped.recycle()
+            val flattened = flattenAlphaIfNeeded(scaled, config.alphaBackground)
+            if (flattened !== scaled && scaled !== source) scaled.recycle()
+            val framed = applyMattingFrame(flattened, config.matting, exifReport)
+            if (framed !== flattened && flattened !== source) flattened.recycle()
             try {
                 val buffer = ByteArrayOutputStream()
-                if (!scaled.compress(resolveCompressFormat(config.format), config.quality, buffer)) {
+                if (!framed.compress(resolveCompressFormat(config.format), config.quality, buffer)) {
                     return@withContext null
                 }
                 val bytes = buffer.toByteArray()
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             } finally {
-                if (scaled !== source) scaled.recycle()
+                if (framed !== source) framed.recycle()
+            }
+        }
+
+    suspend fun computeLuminanceHistogram(source: Bitmap, binCount: Int = 48): List<Float> =
+        withContext(Dispatchers.IO) {
+            if (source.isRecycled || source.width <= 0 || source.height <= 0) return@withContext emptyList()
+            val (w, h) = ImageMath.calculateTargetDimensions(source.width, source.height, 192)
+            val sample = if (w < source.width || h < source.height) {
+                Bitmap.createScaledBitmap(source, w, h, true)
+            } else {
+                source
+            }
+            try {
+                val pixels = IntArray(sample.width * sample.height)
+                sample.getPixels(pixels, 0, sample.width, 0, 0, sample.width, sample.height)
+                ImageMath.computeLuminanceBins(pixels, binCount)
+            } finally {
+                if (sample !== source) sample.recycle()
             }
         }
 
@@ -210,7 +242,8 @@ object ImageProcessor {
         context: Context,
         photo: QueuedPhoto,
         config: CompressionConfig,
-        saveToGallery: Boolean
+        saveToGallery: Boolean,
+        batchIndex: Int = 1
     ): ExportOutcome = withContext(Dispatchers.IO) {
         val uri = Uri.parse(photo.uriString)
         val resolver = context.contentResolver
@@ -238,11 +271,21 @@ object ImageProcessor {
             BitmapFactory.decodeStream(it, null, decodeOpts)
         } ?: error("Unable to decode image: ${photo.displayName}")
 
-        val baseName = photo.displayName.substringAfterLast('/').substringAfterLast('\\')
-            .substringBeforeLast('.').ifBlank { "litepix" }
-        val outName = "${baseName}_lite.${config.format.extension}"
+        val outName = ImageMath.formatOutputFileName(
+            sourceDisplayName = photo.displayName,
+            format = config.format,
+            pattern = config.namingPattern,
+            index = batchIndex
+        )
         val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
-        val finalBitmap = scaleDown(applyExifOrientation(decoded, photo.exifReport.orientation), maxEdge)
+        val oriented = applyExifOrientation(decoded, photo.exifReport.orientation)
+        val cropped = applyCrop(oriented, config)
+        if (cropped !== oriented) oriented.recycle()
+        val scaled = scaleDown(cropped, maxEdge)
+        val flattened = flattenAlphaIfNeeded(scaled, config.alphaBackground)
+        if (flattened !== scaled) scaled.recycle()
+        val finalBitmap = applyMattingFrame(flattened, config.matting, photo.exifReport)
+        if (finalBitmap !== flattened) flattened.recycle()
         val tempFile = try {
             if (saveToGallery) File.createTempFile("litepix-", ".${config.format.extension}", sharedDir)
             else File(Files.createTempDirectory(sharedDir.toPath(), "litepix-").toFile(), outName)
@@ -303,6 +346,117 @@ object ImageProcessor {
                 if (!saveToGallery) tempFile.parentFile?.delete()
             }
         }
+    }
+
+    private fun applyCrop(source: Bitmap, config: CompressionConfig): Bitmap {
+        val rect = config.customCropRect?.normalized()
+            ?: if (config.cropAspect.ratio != null) {
+                ImageMath.calculateCenteredCropRect(source.width, source.height, config.cropAspect.ratio)
+            } else {
+                return source
+            }
+        if (rect.isFullImage()) return source
+        val left = (rect.left * source.width).roundToInt().coerceIn(0, source.width - 1)
+        val top = (rect.top * source.height).roundToInt().coerceIn(0, source.height - 1)
+        val width = ((rect.right - rect.left) * source.width).roundToInt().coerceIn(1, source.width - left)
+        val height = ((rect.bottom - rect.top) * source.height).roundToInt().coerceIn(1, source.height - top)
+        if (left == 0 && top == 0 && width == source.width && height == source.height) return source
+        return Bitmap.createBitmap(source, left, top, width, height)
+    }
+
+    private fun applyMattingFrame(
+        source: Bitmap,
+        matting: MattingConfig,
+        exifReport: ExifMetadataReport
+    ): Bitmap {
+        val bgColor = matting.style.backgroundArgb ?: return source
+        val minEdge = minOf(source.width, source.height)
+        val sidePad = (minEdge * 0.045f).roundToInt().coerceIn(14, 72)
+        val bottomPad = (sidePad * 2.5f).roundToInt().coerceIn(44, 180)
+        val outW = source.width + sidePad * 2
+        val outH = source.height + sidePad + bottomPad
+        val framed = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(framed)
+        canvas.drawColor(bgColor)
+        canvas.drawBitmap(source, sidePad.toFloat(), sidePad.toFloat(), null)
+
+        val primaryText = exifReport.deviceSummary ?: "LITEPIX DARKROOM"
+        val secondaryParts = buildList {
+            exifReport.exposureSummary?.let(::add)
+            if (matting.showDate) exifReport.captureTimestamp?.take(10)?.let(::add)
+            if (isEmpty()) add("${source.width} × ${source.height}")
+        }
+        val secondaryText = secondaryParts.joinToString("  ·  ")
+
+        val titleSize = (bottomPad * 0.25f).coerceIn(11f, 36f)
+        val metaSize = (bottomPad * 0.20f).coerceIn(9f, 28f)
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = matting.style.primaryTextArgb
+            textSize = titleSize
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = matting.style.secondaryTextArgb
+            textSize = metaSize
+            typeface = Typeface.MONOSPACE
+            textAlign = Paint.Align.RIGHT
+        }
+        val baselineY = source.height + sidePad + (bottomPad * 0.58f)
+        canvas.drawText(primaryText, sidePad.toFloat(), baselineY, titlePaint)
+        canvas.drawText(secondaryText, (outW - sidePad).toFloat(), baselineY, metaPaint)
+        return framed
+    }
+
+    private fun applyRedactions(source: Bitmap, redactions: List<RedactionBox>): Bitmap {
+        if (redactions.isEmpty()) return source
+        val output = source.copy(Bitmap.Config.ARGB_8888, true)
+        val canvas = Canvas(output)
+        val blockSize = (maxOf(output.width, output.height) / 48).coerceIn(12, 48)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        redactions.forEach { raw ->
+            val box = raw.normalized()
+            val left = (box.left * output.width).roundToInt().coerceIn(0, output.width - 1)
+            val top = (box.top * output.height).roundToInt().coerceIn(0, output.height - 1)
+            val right = (box.right * output.width).roundToInt().coerceIn(left + 1, output.width)
+            val bottom = (box.bottom * output.height).roundToInt().coerceIn(top + 1, output.height)
+            val width = right - left
+            val height = bottom - top
+            when (box.style) {
+                RedactionStyle.MOSAIC -> {
+                    val region = Bitmap.createBitmap(output, left, top, width, height)
+                    val sampleW = (width / blockSize).coerceAtLeast(2)
+                    val sampleH = (height / blockSize).coerceAtLeast(2)
+                    val tiny = Bitmap.createScaledBitmap(region, sampleW, sampleH, true)
+                    val mosaic = Bitmap.createScaledBitmap(tiny, width, height, false)
+                    try {
+                        canvas.drawBitmap(mosaic, null, Rect(left, top, right, bottom), null)
+                    } finally {
+                        region.recycle()
+                        tiny.recycle()
+                        mosaic.recycle()
+                    }
+                }
+                RedactionStyle.DARKROOM_BAR -> {
+                    fillPaint.color = 0xFF0B0B0D.toInt()
+                    canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), fillPaint)
+                }
+                RedactionStyle.AMBER_BAR -> {
+                    fillPaint.color = 0xFFE5A93C.toInt()
+                    canvas.drawRect(left.toFloat(), top.toFloat(), right.toFloat(), bottom.toFloat(), fillPaint)
+                }
+            }
+        }
+        return output
+    }
+
+    private fun flattenAlphaIfNeeded(source: Bitmap, background: AlphaFlattenBackground): Bitmap {
+        val bgColor = background.argb ?: return source
+        if (!source.hasAlpha()) return source
+        val flattened = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(flattened)
+        canvas.drawColor(bgColor)
+        canvas.drawBitmap(source, 0f, 0f, null)
+        return flattened
     }
 
     private fun encodeWithinLimit(
@@ -375,7 +529,7 @@ object ImageProcessor {
         try {
             val tempFile: File
 
-            if (isJpeg && selection.preserveColorProfile) {
+            if (isJpeg && selection.preserveColorProfile && selection.redactions.isEmpty()) {
                 outExt = "jpg"
                 outMime = "image/jpeg"
                 tempFile = File(tempDir, "${baseName}_clean.$outExt")
@@ -407,6 +561,8 @@ object ImageProcessor {
                 tempFile = File(tempDir, "${baseName}_clean.$outExt")
                 val oriented = loadOrientedPreview(context, uri, maxEdge = 4096)
                     ?: error("Unable to decode ${photo.displayName}")
+                val processed = applyRedactions(oriented, selection.redactions)
+                if (processed !== oriented) oriented.recycle()
                 try {
                     FileOutputStream(tempFile).use { fos ->
                         val format = if (isJpeg) {
@@ -414,10 +570,10 @@ object ImageProcessor {
                         } else {
                             resolveCompressFormat(OutputFormat.WEBP)
                         }
-                        check(oriented.compress(format, 95, fos)) { "Unable to encode clean copy" }
+                        check(processed.compress(format, 95, fos)) { "Unable to encode clean copy" }
                     }
                 } finally {
-                    oriented.recycle()
+                    processed.recycle()
                 }
             }
 

@@ -1,6 +1,8 @@
 package com.pixmori.litepix.app.data
 
 import kotlinx.serialization.Serializable
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -43,6 +45,82 @@ enum class ThemePreference(val label: String) {
     SYSTEM("System"),
     DARK("Obsidian Dark"),
     LIGHT("Gallery Light")
+}
+
+enum class AlphaFlattenBackground(val label: String, val argb: Int?) {
+    NONE("Transparent", null),
+    BLACK("Black", 0xFF000000.toInt()),
+    WHITE("White", 0xFFFFFFFF.toInt()),
+    DARKROOM("Darkroom", 0xFF18181B.toInt())
+}
+
+enum class BatchNamingPattern(val label: String) {
+    SUFFIX_LITE("{name}_lite"),
+    LITEPIX_DATE_INDEX("LitePix_{date}_{nn}"),
+    SUFFIX_COMPRESSED("{name}_min")
+}
+
+enum class RedactionStyle(val label: String) {
+    MOSAIC("Mosaic"),
+    DARKROOM_BAR("Dark Bar"),
+    AMBER_BAR("Amber Bar")
+}
+
+enum class CropAspectRatio(val label: String, val ratio: Float?) {
+    ORIGINAL("Orig", null),
+    FREE("Free", null),
+    SQUARE("1:1", 1f),
+    PORTRAIT_4_5("4:5", 4f / 5f),
+    WIDE_16_9("16:9", 16f / 9f),
+    STORY_9_16("9:16", 9f / 16f)
+}
+
+data class NormalizedCropRect(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 1f,
+    val bottom: Float = 1f
+) {
+    fun normalized(): NormalizedCropRect {
+        val l = minOf(left, right).coerceIn(0f, 0.95f)
+        val t = minOf(top, bottom).coerceIn(0f, 0.95f)
+        val r = maxOf(left, right).coerceIn(l + 0.05f, 1f)
+        val b = maxOf(top, bottom).coerceIn(t + 0.05f, 1f)
+        return NormalizedCropRect(l, t, r, b)
+    }
+
+    fun isFullImage(): Boolean = left <= 0.001f && top <= 0.001f && right >= 0.999f && bottom >= 0.999f
+}
+
+enum class MattingStyle(val label: String, val backgroundArgb: Int?, val primaryTextArgb: Int, val secondaryTextArgb: Int) {
+    NONE("Off", null, 0, 0),
+    GALLERY_WHITE("White", 0xFFF8F8FA.toInt(), 0xFF18181B.toInt(), 0xFF71717A.toInt()),
+    OBSIDIAN_BLACK("Obsidian", 0xFF0B0B0D.toInt(), 0xFFFAFAFA.toInt(), 0xFFA1A1AA.toInt())
+}
+
+data class MattingConfig(
+    val style: MattingStyle = MattingStyle.NONE,
+    val showDate: Boolean = false
+)
+
+data class RedactionBox(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val style: RedactionStyle = RedactionStyle.MOSAIC
+) {
+    fun normalized(): RedactionBox = copy(
+        left = minOf(left, right).coerceIn(0f, 1f),
+        top = minOf(top, bottom).coerceIn(0f, 1f),
+        right = maxOf(left, right).coerceIn(0f, 1f),
+        bottom = maxOf(top, bottom).coerceIn(0f, 1f)
+    )
+
+    fun isValid(): Boolean {
+        val n = normalized()
+        return (n.right - n.left) >= 0.015f && (n.bottom - n.top) >= 0.015f
+    }
 }
 
 data class ExifMetadataReport(
@@ -92,7 +170,8 @@ data class ScrubSelection(
     val stripGps: Boolean = true,
     val stripDevice: Boolean = true,
     val stripTimestamp: Boolean = true,
-    val preserveColorProfile: Boolean = true
+    val preserveColorProfile: Boolean = true,
+    val redactions: List<RedactionBox> = emptyList()
 )
 
 data class QueuedPhoto(
@@ -111,7 +190,12 @@ data class CompressionConfig(
     val stripExif: Boolean = true,
     val activePreset: TargetPreset? = TargetPreset.BALANCED,
     val keepCaptureDate: Boolean = false,
-    val maxOutputBytes: Long? = null
+    val maxOutputBytes: Long? = null,
+    val alphaBackground: AlphaFlattenBackground = AlphaFlattenBackground.NONE,
+    val namingPattern: BatchNamingPattern = BatchNamingPattern.SUFFIX_LITE,
+    val cropAspect: CropAspectRatio = CropAspectRatio.ORIGINAL,
+    val customCropRect: NormalizedCropRect? = null,
+    val matting: MattingConfig = MattingConfig()
 )
 
 @Serializable
@@ -134,8 +218,59 @@ data class DarkroomRecipe(
     val maxEdgePx: Int?,
     val formatName: String,
     val stripExif: Boolean,
-    val isDefault: Boolean = false
-)
+    val isDefault: Boolean = false,
+    val keepCaptureDate: Boolean = false,
+    val maxOutputBytes: Long? = null,
+    val alphaBackgroundName: String = AlphaFlattenBackground.NONE.name,
+    val namingPatternName: String = BatchNamingPattern.SUFFIX_LITE.name
+) {
+    fun toCompressionConfig(): CompressionConfig {
+        val format = OutputFormat.entries.firstOrNull { it.name == formatName || it.label == formatName }
+            ?: OutputFormat.WEBP
+        val resolution = ResolutionOption.entries.firstOrNull { it.maxEdgePx == maxEdgePx }
+            ?: ResolutionOption.ORIGINAL
+        val alpha = AlphaFlattenBackground.entries.firstOrNull { it.name == alphaBackgroundName }
+            ?: AlphaFlattenBackground.NONE
+        val naming = BatchNamingPattern.entries.firstOrNull { it.name == namingPatternName }
+            ?: BatchNamingPattern.SUFFIX_LITE
+        return CompressionConfig(
+            quality = quality.coerceIn(15, 100),
+            resolution = resolution,
+            format = format,
+            stripExif = stripExif,
+            activePreset = null,
+            keepCaptureDate = keepCaptureDate && format == OutputFormat.JPEG,
+            maxOutputBytes = maxOutputBytes,
+            alphaBackground = alpha,
+            namingPattern = naming
+        )
+    }
+
+    fun summaryLine(): String {
+        val format = OutputFormat.entries.firstOrNull { it.name == formatName || it.label == formatName }
+            ?: OutputFormat.WEBP
+        val edge = maxEdgePx?.let { "$it px" } ?: "Orig"
+        val exif = if (keepCaptureDate && format == OutputFormat.JPEG) "Keep Date" else "Strip EXIF"
+        val limit = maxOutputBytes?.let { " · ≤ ${ImageMath.formatByteSize(it)}" }.orEmpty()
+        return "$edge · ${format.label} $quality% · $exif$limit"
+    }
+
+    companion object {
+        fun fromConfig(id: String, name: String, config: CompressionConfig): DarkroomRecipe = DarkroomRecipe(
+            id = id,
+            name = name.trim(),
+            quality = config.quality,
+            maxEdgePx = config.resolution.maxEdgePx,
+            formatName = config.format.name,
+            stripExif = config.stripExif,
+            isDefault = false,
+            keepCaptureDate = config.keepCaptureDate,
+            maxOutputBytes = config.maxOutputBytes,
+            alphaBackgroundName = config.alphaBackground.name,
+            namingPatternName = config.namingPattern.name
+        )
+    }
+}
 
 object ImageMath {
 
@@ -209,5 +344,57 @@ object ImageMath {
             bytes >= 1_024L -> String.format(Locale.US, "%d KB", (bytes / 1_024.0).roundToInt())
             else -> "$bytes B"
         }
+    }
+
+    fun formatOutputFileName(
+        sourceDisplayName: String,
+        format: OutputFormat,
+        pattern: BatchNamingPattern,
+        index: Int = 1,
+        dateStamp: String = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+    ): String {
+        val baseName = sourceDisplayName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .substringBeforeLast('.')
+            .ifBlank { "litepix" }
+        val safeIndex = index.coerceAtLeast(1).toString().padStart(2, '0')
+        val stem = when (pattern) {
+            BatchNamingPattern.SUFFIX_LITE -> "${baseName}_lite"
+            BatchNamingPattern.LITEPIX_DATE_INDEX -> "LitePix_${dateStamp}_$safeIndex"
+            BatchNamingPattern.SUFFIX_COMPRESSED -> "${baseName}_min"
+        }
+        return "$stem.${format.extension}"
+    }
+
+    fun calculateCenteredCropRect(srcWidth: Int, srcHeight: Int, targetRatio: Float?): NormalizedCropRect {
+        if (srcWidth <= 0 || srcHeight <= 0 || targetRatio == null || targetRatio <= 0f) {
+            return NormalizedCropRect()
+        }
+        val srcRatio = srcWidth.toFloat() / srcHeight.toFloat()
+        return if (srcRatio > targetRatio) {
+            val cropW = (targetRatio / srcRatio).coerceIn(0.05f, 1f)
+            val margin = (1f - cropW) / 2f
+            NormalizedCropRect(left = margin, top = 0f, right = 1f - margin, bottom = 1f)
+        } else {
+            val cropH = (srcRatio / targetRatio).coerceIn(0.05f, 1f)
+            val margin = (1f - cropH) / 2f
+            NormalizedCropRect(left = 0f, top = margin, right = 1f, bottom = 1f - margin)
+        }
+    }
+
+    fun computeLuminanceBins(argbPixels: IntArray, binCount: Int = 48): List<Float> {
+        if (argbPixels.isEmpty() || binCount <= 0) return emptyList()
+        val counts = IntArray(binCount)
+        for (pixel in argbPixels) {
+            val r = (pixel ushr 16) and 0xFF
+            val g = (pixel ushr 8) and 0xFF
+            val b = pixel and 0xFF
+            val luma = (0.2126f * r + 0.7152f * g + 0.0722f * b).coerceIn(0f, 255f)
+            val bin = ((luma / 256f) * binCount).toInt().coerceIn(0, binCount - 1)
+            counts[bin]++
+        }
+        val peak = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+        return counts.map { it.toFloat() / peak.toFloat() }
     }
 }

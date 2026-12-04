@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.app.Activity
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Shield
@@ -30,21 +32,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.view.WindowCompat
+import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.*
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private enum class DarkroomTab { Studio, Privacy, Lab }
 
 @Composable
-fun Darkroom(studio: MainScreenViewModel = viewModel()) {
+fun Darkroom(
+    studio: MainScreenViewModel = viewModel(),
+    incomingUris: List<Uri> = emptyList(),
+    incomingVersion: Int = 0,
+    onConsumeIncoming: () -> Unit = {}
+) {
     val context = LocalContext.current
     val studioState by studio.uiState.collectAsStateWithLifecycle()
     val preferences = remember(context) { context.getSharedPreferences("darkroom", Context.MODE_PRIVATE) }
@@ -57,9 +67,18 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
             Json.decodeFromString<List<ExportRecord>>(preferences.getString("exports", "[]") ?: "[]")
         }.getOrDefault(emptyList()))
     }
+    var customRecipes by remember {
+        mutableStateOf(runCatching {
+            Json.decodeFromString<List<DarkroomRecipe>>(preferences.getString("recipes", "[]") ?: "[]")
+        }.getOrDefault(emptyList()))
+    }
     val saveRecords: (List<ExportRecord>) -> Unit = {
         records = it
         preferences.edit().putString("exports", Json.encodeToString(it)).apply()
+    }
+    val saveRecipes: (List<DarkroomRecipe>) -> Unit = {
+        customRecipes = it
+        preferences.edit().putString("recipes", Json.encodeToString(it)).apply()
     }
     val onSaved: (ExportRecord) -> Unit = { saveRecords(listOf(it) + records) }
     var tab by rememberSaveable { mutableStateOf(DarkroomTab.Studio) }
@@ -68,6 +87,17 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
     var privacyBusy by remember { mutableStateOf(false) }
+    var privacyHandoffUri by remember { mutableStateOf<String?>(null) }
+    var privacyHandoffVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(incomingVersion) {
+        if (incomingUris.isNotEmpty() && !studio.uiState.value.busy) {
+            settingsPage = null
+            tab = DarkroomTab.Studio
+            studio.selectPhotos(context.applicationContext, incomingUris, append = false)
+            onConsumeIncoming()
+        }
+    }
     val dark = when (theme) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
         ThemePreference.DARK -> true
@@ -114,6 +144,13 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
                         }
                         val selected = tab == item
                         val ink = if (selected) optical.accentInk else scheme.onSurfaceVariant
+                        val tabLabel = stringResource(
+                            when (item) {
+                                DarkroomTab.Studio -> R.string.tab_studio
+                                DarkroomTab.Privacy -> R.string.tab_privacy
+                                DarkroomTab.Lab -> R.string.tab_lab
+                            }
+                        )
                         Row(
                             Modifier.weight(1f).heightIn(min = 56.dp).clip(OpticalCut)
                                 .background(if (selected) optical.amberTint else scheme.surface)
@@ -124,7 +161,7 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(icon, null, tint = ink, modifier = Modifier.size(15.dp))
-                            Text(item.name, color = ink, style = MaterialTheme.typography.labelMedium)
+                            Text(tabLabel, color = ink, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -134,18 +171,41 @@ fun Darkroom(studio: MainScreenViewModel = viewModel()) {
             Box(Modifier.fillMaxSize().padding(dockInsets).consumeWindowInsets(dockInsets)) {
                 stateHolder.SaveableStateProvider(tab.name) {
                     when (tab) {
-                        DarkroomTab.Studio -> MainScreen(studio, onSaved) { outputs ->
+                        DarkroomTab.Studio -> MainScreen(
+                            viewModel = studio,
+                            onSaved = onSaved,
+                            onSaveRecipe = { name, config ->
+                                val recipe = DarkroomRecipe.fromConfig(UUID.randomUUID().toString(), name, config)
+                                saveRecipes(listOf(recipe) + customRecipes)
+                                scope.launch { messages.showSnackbar(context.getString(R.string.studio_recipe_saved, name)) }
+                            },
+                            onOpenInPrivacy = { uriString ->
+                                if (!privacyBusy) {
+                                    privacyHandoffUri = uriString
+                                    privacyHandoffVersion += 1
+                                    tab = DarkroomTab.Privacy
+                                }
+                            }
+                        ) { outputs ->
                             try {
                                 sharePhotos(context, outputs)
                             } catch (_: Exception) {
-                                scope.launch { messages.showSnackbar("Couldn’t open the share panel.") }
+                                scope.launch { messages.showSnackbar(context.getString(R.string.share_panel_failed)) }
                             }
                         }
-                        DarkroomTab.Privacy -> PrivacyVault(onSaved) { privacyBusy = it }
+                        DarkroomTab.Privacy -> PrivacyVault(
+                            onSaved = onSaved,
+                            handoffUri = privacyHandoffUri,
+                            handoffVersion = privacyHandoffVersion,
+                            onConsumeHandoff = { privacyHandoffUri = null }
+                        ) { privacyBusy = it }
                         DarkroomTab.Lab -> Lab(
-                            records, recipesEnabled = !studioState.busy,
+                            records = records,
+                            customRecipes = customRecipes,
+                            recipesEnabled = !studioState.busy,
                             onSettings = { settingsPage = SettingsPage.Main },
                             onClear = { saveRecords(emptyList()) },
+                            onDeleteRecipe = { id -> saveRecipes(customRecipes.filterNot { it.id == id }) },
                             onRecipe = {
                                 if (!studio.uiState.value.busy) {
                                     studio.setConfig(context.applicationContext, it)
@@ -187,21 +247,23 @@ private fun sharePhotos(context: Context, outputs: List<ExportOutcome>) {
 @Composable
 private fun Lab(
     records: List<ExportRecord>,
+    customRecipes: List<DarkroomRecipe>,
     recipesEnabled: Boolean,
     onSettings: () -> Unit,
     onClear: () -> Unit,
+    onDeleteRecipe: (String) -> Unit,
     onRecipe: (CompressionConfig) -> Unit
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val saved = records.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0) }
     Scaffold(topBar = {
-        OpticalHeader("Lab", "${records.size} EXPORTS") {
+        OpticalHeader(stringResource(R.string.tab_lab), stringResource(R.string.lab_exports_note, records.size)) {
             val interaction = remember { MutableInteractionSource() }
             val pressed by interaction.collectIsPressedAsState()
             IconButton(onSettings, modifier = Modifier.size(48.dp), interactionSource = interaction) {
                 Icon(
                     Icons.Outlined.Settings,
-                    contentDescription = "Settings",
+                    contentDescription = stringResource(R.string.settings_title),
                     tint = if (pressed) LocalDarkroomColors.current.accentInk
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
@@ -215,11 +277,11 @@ private fun Lab(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
-                        Text("Total Output Size Reduction", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.lab_total_reduction), style = MaterialTheme.typography.labelLarge)
                         Text(ImageMath.formatByteSize(saved), fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.headlineLarge)
                     }
-                    Text("${records.size} exports", fontFamily = FontFamily.Monospace,
+                    Text(stringResource(R.string.lab_exports_count, records.size), fontFamily = FontFamily.Monospace,
                         color = LocalDarkroomColors.current.accentInk)
                 }
                 if (saved > 0) {
@@ -242,13 +304,31 @@ private fun Lab(
                         fontFamily = FontFamily.Monospace)
                 }
             }
-            Text("Saved Darkroom Recipes", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.lab_saved_recipes), style = MaterialTheme.typography.titleMedium)
             DarkroomCard {
-                RecipeRow("Social & Messaging", "1440 px · WebP 78% · Strip EXIF", recipesEnabled) {
+                customRecipes.forEach { recipe ->
+                    RecipeRow(
+                        name = recipe.name,
+                        details = recipe.summaryLine(),
+                        enabled = recipesEnabled,
+                        onDelete = { onDeleteRecipe(recipe.id) },
+                        apply = { onRecipe(recipe.toCompressionConfig()) }
+                    )
+                    HorizontalDivider()
+                }
+                RecipeRow(
+                    stringResource(R.string.lab_recipe_social),
+                    stringResource(R.string.lab_recipe_social_desc),
+                    recipesEnabled
+                ) {
                     onRecipe(CompressionConfig(quality = 78, resolution = ResolutionOption.MAX_1440, activePreset = null))
                 }
                 HorizontalDivider()
-                RecipeRow("Document / ID Scan", "1200 px · JPEG 70% · Keep Date", recipesEnabled) {
+                RecipeRow(
+                    stringResource(R.string.lab_recipe_document),
+                    stringResource(R.string.lab_recipe_document_desc),
+                    recipesEnabled
+                ) {
                     onRecipe(CompressionConfig(quality = 70, resolution = ResolutionOption.MAX_1200,
                         format = OutputFormat.JPEG, activePreset = null, keepCaptureDate = true))
                 }
@@ -259,7 +339,7 @@ private fun Lab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "Recent Exports",
+                    stringResource(R.string.lab_recent_exports),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium
                 )
@@ -267,10 +347,10 @@ private fun Lab(
                     onClick = { confirmClear = true },
                     enabled = records.isNotEmpty(),
                     modifier = Modifier.heightIn(min = 48.dp)
-                ) { Text("Clear Log") }
+                ) { Text(stringResource(R.string.lab_clear_log)) }
             }
             DarkroomCard {
-                if (records.isEmpty()) Text("No recent exports")
+                if (records.isEmpty()) Text(stringResource(R.string.lab_no_recent_exports))
                 records.take(20).forEach { record ->
                     ListItem(
                         headlineContent = { Text(record.fileName) },
@@ -281,23 +361,35 @@ private fun Lab(
                     )
                 }
             }
-            DarkroomCard { Text("Photos are processed on this device.") }
+            DarkroomCard { Text(stringResource(R.string.lab_offline_guarantee)) }
         }
     }
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             shape = OpticalCut,
-            title = { Text("Clear export history?") },
-            text = { Text("Saved photos stay in your gallery.") },
-            confirmButton = { OpticalAction({ onClear(); confirmClear = false }, primary = true) { Text("Clear Log") } },
-            dismissButton = { OpticalAction({ confirmClear = false }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.lab_clear_history_title)) },
+            text = { Text(stringResource(R.string.lab_clear_history_body)) },
+            confirmButton = {
+                OpticalAction({ onClear(); confirmClear = false }, primary = true) {
+                    Text(stringResource(R.string.lab_clear_log))
+                }
+            },
+            dismissButton = {
+                OpticalAction({ confirmClear = false }) { Text(stringResource(R.string.action_cancel)) }
+            }
         )
     }
 }
 
 @Composable
-private fun RecipeRow(name: String, details: String, enabled: Boolean, apply: () -> Unit) {
+private fun RecipeRow(
+    name: String,
+    details: String,
+    enabled: Boolean,
+    onDelete: (() -> Unit)? = null,
+    apply: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -307,13 +399,23 @@ private fun RecipeRow(name: String, details: String, enabled: Boolean, apply: ()
             Text(name, style = MaterialTheme.typography.titleSmall)
             Text(details, style = MaterialTheme.typography.bodySmall)
         }
+        if (onDelete != null) {
+            IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = stringResource(R.string.lab_delete_recipe_cd),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
         TextButton(
             onClick = apply,
             enabled = enabled,
             modifier = Modifier.heightIn(min = 48.dp),
             colors = ButtonDefaults.textButtonColors(contentColor = LocalDarkroomColors.current.accentInk)
         ) {
-            Text("Apply")
+            Text(stringResource(R.string.action_apply))
             Spacer(Modifier.width(6.dp))
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
         }

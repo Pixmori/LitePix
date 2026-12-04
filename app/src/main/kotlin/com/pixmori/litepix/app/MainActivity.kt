@@ -1,5 +1,7 @@
 package com.pixmori.litepix.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,16 +9,70 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
 
 class MainActivity : ComponentActivity() {
+  private var incomingUris by mutableStateOf<List<Uri>>(emptyList())
+  private var incomingVersion by mutableIntStateOf(0)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (savedInstanceState == null) {
+      dispatchIncomingIntent(intent)
+    }
 
     enableEdgeToEdge()
     setContent {
-      LitePixTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+      LitePixTheme {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+          MainNavigation(
+            incomingUris = incomingUris,
+            incomingVersion = incomingVersion,
+            onConsumeIncoming = { incomingUris = emptyList() }
+          )
+        }
+      }
     }
   }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    dispatchIncomingIntent(intent)
+  }
+
+  private fun dispatchIncomingIntent(intent: Intent?) {
+    val uris = extractSharedImageUris(intent)
+    if (uris.isNotEmpty()) {
+      incomingUris = uris
+      incomingVersion += 1
+    }
+  }
+}
+
+internal fun extractSharedImageUris(intent: Intent?): List<Uri> {
+  if (intent == null) return emptyList()
+  val uris = linkedSetOf<Uri>()
+  when (intent.action) {
+    Intent.ACTION_SEND -> {
+      IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(uris::add)
+    }
+    Intent.ACTION_SEND_MULTIPLE -> {
+      IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(uris::addAll)
+    }
+    else -> return emptyList()
+  }
+  val clipData = intent.clipData
+  if (uris.isEmpty() && clipData != null) {
+    for (i in 0 until clipData.itemCount) {
+      clipData.getItemAt(i).uri?.let(uris::add)
+    }
+  }
+  return uris.toList()
 }

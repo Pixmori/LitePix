@@ -2,13 +2,17 @@ package com.pixmori.litepix.app.ui.main
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,14 +22,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.ExportRecord
 import com.pixmori.litepix.app.data.ImageMath
 import com.pixmori.litepix.app.data.ImageProcessor
 import com.pixmori.litepix.app.data.QueuedPhoto
+import com.pixmori.litepix.app.data.RedactionBox
+import com.pixmori.litepix.app.data.RedactionStyle
 import com.pixmori.litepix.app.data.ScrubSelection
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
 import kotlinx.coroutines.CancellationException
@@ -33,7 +47,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> Unit) {
+internal fun PrivacyVault(
+    onSaved: (ExportRecord) -> Unit,
+    handoffUri: String? = null,
+    handoffVersion: Int = 0,
+    onConsumeHandoff: () -> Unit = {},
+    onBusy: (Boolean) -> Unit
+) {
     val context = LocalContext.current
     var uri by rememberSaveable { mutableStateOf<String?>(null) }
     var gps by rememberSaveable { mutableStateOf(true) }
@@ -42,9 +62,23 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
     var keepProfile by rememberSaveable { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var redactionStyle by rememberSaveable { mutableStateOf(RedactionStyle.MOSAIC) }
+    val redactions = remember { mutableStateListOf<RedactionBox>() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(handoffVersion) {
+        if (handoffUri != null && !busy) {
+            uri = handoffUri
+            status = null
+            redactions.clear()
+            onConsumeHandoff()
+        }
+    }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { picked ->
-        picked?.let { uri = it.toString(); status = null }
+        picked?.let {
+            uri = it.toString()
+            status = null
+            redactions.clear()
+        }
     }
     val photo by produceState<QueuedPhoto?>(null, uri) {
         value = null
@@ -54,14 +88,22 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
         } catch (exception: CancellationException) {
             throw exception
         } catch (_: Exception) {
-            status = "Couldn’t open this photo."
+            status = context.getString(R.string.privacy_open_failed)
         }
+    }
+    val preview by produceState<Bitmap?>(null, uri) {
+        value = null
+        val selected = uri ?: return@produceState
+        value = runCatching {
+            ImageProcessor.loadOrientedPreview(context.applicationContext, Uri.parse(selected), maxEdge = 1080)
+        }.getOrNull()
     }
     val jpeg = photo?.let {
         context.contentResolver.getType(Uri.parse(it.uriString)) == "image/jpeg" ||
             it.displayName.endsWith(".jpg", true) || it.displayName.endsWith(".jpeg", true)
     } == true
-    val canPreserveProfile = jpeg && photo?.exifReport?.hasXmp == false
+    val hasRedactions = redactions.isNotEmpty()
+    val canPreserveProfile = jpeg && photo?.exifReport?.hasXmp == false && !hasRedactions
     val granular = canPreserveProfile && keepProfile
     val export: (Boolean) -> Unit = { gallery ->
         val selected = photo
@@ -69,21 +111,22 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
             busy = true
             onBusy(true)
             status = null
-            val selection = if (granular) ScrubSelection(gps, device, time, true)
-                else ScrubSelection(preserveColorProfile = false)
+            val activeRedactions = redactions.toList()
+            val selection = if (granular) ScrubSelection(gps, device, time, true, activeRedactions)
+                else ScrubSelection(preserveColorProfile = false, redactions = activeRedactions)
             scope.launch {
                 try {
                     val result = ImageProcessor.scrubExifAndExport(context.applicationContext, selected, selection, gallery)
                     if (gallery) {
                         onSaved(result.record)
-                        status = "Saved to Pictures/LitePix"
+                        status = context.getString(R.string.privacy_saved_gallery)
                     } else {
                         sharePhoto(context, result)
                     }
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (_: Exception) {
-                    status = "Couldn’t export this photo."
+                    status = context.getString(R.string.privacy_export_failed)
                 } finally {
                     busy = false
                     onBusy(false)
@@ -92,15 +135,16 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
         }
     }
     val permission = rememberLauncherForActivityResult(RequestPermission()) { granted ->
-        if (granted) export(true) else status = "Allow storage access to save photos on Android 9."
+        if (granted) export(true) else status = context.getString(R.string.privacy_android9_permission)
     }
     Scaffold(topBar = {
-        OpticalHeader("Privacy Vault") {
+        OpticalHeader(stringResource(R.string.privacy_title)) {
             if (photo != null) {
                 OpticalAction({
                     gps = true; device = true; time = true; keepProfile = true
+                    redactions.clear()
                     status = null
-                }, enabled = !busy) { Text("Reset") }
+                }, enabled = !busy) { Text(stringResource(R.string.action_reset)) }
             }
         }
     }) { padding ->
@@ -110,7 +154,7 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
                 Surface(shape = OpticalCut, color = MaterialTheme.colorScheme.surface) {
                     Box(Modifier.fillMaxWidth().height(240.dp)) {
                         EmptyViewfinder({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                            !busy, "Choose photo", "Inspect photo metadata")
+                            !busy, stringResource(R.string.privacy_choose_photo), stringResource(R.string.privacy_empty_title))
                     }
                 }
             }
@@ -121,11 +165,20 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(selected.displayName, style = MaterialTheme.typography.titleMedium)
-                            Text("${report.populatedTagCount} metadata tags · ${ImageMath.formatByteSize(selected.sizeBytes)}",
-                                fontFamily = FontFamily.Monospace)
-                            Text(if (report.hasGps) "EXPOSED" else "NO GPS FOUND", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                stringResource(
+                                    R.string.privacy_tags_summary,
+                                    report.populatedTagCount,
+                                    ImageMath.formatByteSize(selected.sizeBytes)
+                                ),
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                stringResource(if (report.hasGps) R.string.privacy_gps_exposed else R.string.privacy_gps_clean),
+                                style = MaterialTheme.typography.labelLarge
+                            )
                             report.formattedCoordinates?.let { Text(it, fontFamily = FontFamily.Monospace) }
-                            report.altitudeMeters?.let { Text("Altitude ${it.toInt()} m") }
+                            report.altitudeMeters?.let { Text(stringResource(R.string.privacy_altitude, it.toInt())) }
                         }
                         Canvas(Modifier.size(74.dp)) {
                             for (part in 1..3) drawCircle(radar, radius = size.minDimension * part / 7, style = Stroke(1.dp.toPx()))
@@ -135,32 +188,81 @@ internal fun PrivacyVault(onSaved: (ExportRecord) -> Unit, onBusy: (Boolean) -> 
                         }
                     }
                 }
-                Text("Select Fields to Scrub", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.privacy_redaction_title), style = MaterialTheme.typography.titleMedium)
                 DarkroomCard {
-                    ScrubRow("GPS & Altitude", report.formattedCoordinates, gps || !granular, granular && !busy) { gps = !gps }
-                    HorizontalDivider()
-                    ScrubRow("Device & Lens ID", listOfNotNull(report.deviceSummary, report.exposureSummary).joinToString(" · "),
-                        device || !granular, granular && !busy) { device = !device }
-                    HorizontalDivider()
-                    ScrubRow("Capture Timestamp", report.captureTimestamp, time || !granular, granular && !busy) { time = !time }
-                    HorizontalDivider()
-                    ScrubRow("Color Profile (ICC)", report.colorSpace, !granular, canPreserveProfile && !busy) { keepProfile = !keepProfile }
+                    Text(
+                        if (hasRedactions) stringResource(R.string.privacy_redaction_count, redactions.size)
+                        else stringResource(R.string.privacy_redaction_hint),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RedactionStyle.entries.forEach { style ->
+                            val styleLabel = stringResource(
+                                when (style) {
+                                    RedactionStyle.MOSAIC -> R.string.redaction_mosaic
+                                    RedactionStyle.DARKROOM_BAR -> R.string.redaction_dark_bar
+                                    RedactionStyle.AMBER_BAR -> R.string.redaction_amber_bar
+                                }
+                            )
+                            OpticalChoice(redactionStyle == style, { redactionStyle = style },
+                                styleLabel, !busy, Modifier.weight(1f))
+                        }
+                    }
+                    preview?.let { bitmap ->
+                        RedactionViewfinder(
+                            bitmap = bitmap,
+                            redactions = redactions,
+                            activeStyle = redactionStyle,
+                            enabled = !busy,
+                            onAddBox = { redactions.add(it) }
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OpticalAction(
+                            onClick = { if (redactions.isNotEmpty()) redactions.removeAt(redactions.lastIndex) },
+                            enabled = !busy && hasRedactions,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.action_undo)) }
+                        OpticalAction(
+                            onClick = { redactions.clear() },
+                            enabled = !busy && hasRedactions,
+                            modifier = Modifier.weight(1f)
+                        ) { Text(stringResource(R.string.privacy_clear_marks)) }
+                    }
                 }
-                if (!granular) Text("Full re-encode removes metadata and limits the longest edge to 4096 px.",
-                    style = MaterialTheme.typography.bodySmall)
-                val canExport = !busy && (!granular || gps || device || time)
+                Text(stringResource(R.string.privacy_select_fields), style = MaterialTheme.typography.titleMedium)
+                DarkroomCard {
+                    ScrubRow(stringResource(R.string.privacy_field_gps), report.formattedCoordinates, gps || !granular, granular && !busy) { gps = !gps }
+                    HorizontalDivider()
+                    ScrubRow(
+                        stringResource(R.string.privacy_field_device),
+                        listOfNotNull(report.deviceSummary, report.exposureSummary).joinToString(" · "),
+                        device || !granular, granular && !busy
+                    ) { device = !device }
+                    HorizontalDivider()
+                    ScrubRow(stringResource(R.string.privacy_field_timestamp), report.captureTimestamp, time || !granular, granular && !busy) { time = !time }
+                    HorizontalDivider()
+                    ScrubRow(stringResource(R.string.privacy_field_icc), report.colorSpace, !granular, canPreserveProfile && !busy) { keepProfile = !keepProfile }
+                }
+                if (!granular) Text(
+                    stringResource(if (hasRedactions) R.string.privacy_redaction_reencode_note else R.string.privacy_full_reencode_note),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                val canExport = !busy && (!granular || gps || device || time || hasRedactions)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OpticalAction({
                         if (Build.VERSION.SDK_INT < 29 &&
                             context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
                         ) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else export(true)
-                    }, enabled = canExport, modifier = Modifier.weight(1f), primary = true) { Text("Scrub & Save") }
+                    }, enabled = canExport, modifier = Modifier.weight(1f), primary = true) {
+                        Text(stringResource(R.string.privacy_scrub_save))
+                    }
                     OpticalAction({ export(false) }, enabled = canExport) {
-                        Text("Clean Share")
+                        Text(stringResource(R.string.privacy_clean_share))
                     }
                 }
                 OpticalAction({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !busy) {
-                    Text("Change photo")
+                    Text(stringResource(R.string.privacy_change_photo))
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -174,8 +276,116 @@ private fun ScrubRow(title: String, detail: String?, scrub: Boolean, enabled: Bo
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(detail?.takeIf { it.isNotBlank() } ?: "Not reported", style = MaterialTheme.typography.bodySmall)
+            Text(detail?.takeIf { it.isNotBlank() } ?: stringResource(R.string.privacy_not_reported), style = MaterialTheme.typography.bodySmall)
         }
-        OpticalChoice(scrub, onToggle, if (scrub) "Scrub" else "Keep", enabled)
+        OpticalChoice(scrub, onToggle, stringResource(if (scrub) R.string.privacy_scrub else R.string.privacy_keep), enabled)
+    }
+}
+
+@Composable
+private fun RedactionViewfinder(
+    bitmap: Bitmap,
+    redactions: List<RedactionBox>,
+    activeStyle: RedactionStyle,
+    enabled: Boolean,
+    onAddBox: (RedactionBox) -> Unit
+) {
+    val optical = LocalDarkroomColors.current
+    var dragStart by remember { mutableStateOf<Offset?>(null) }
+    var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+    Surface(
+        shape = OpticalCut,
+        border = BorderStroke(1.dp, optical.hairlineStrong),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(260.dp).padding(6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val density = LocalDensity.current
+            val maxW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+            val maxH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+            val scale = minOf(maxW / bitmap.width.coerceAtLeast(1), maxH / bitmap.height.coerceAtLeast(1))
+            val boxW = with(density) { (bitmap.width * scale).toDp() }
+            val boxH = with(density) { (bitmap.height * scale).toDp() }
+
+            Box(Modifier.size(boxW, boxH)) {
+                Image(
+                    bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                    contentDescription = stringResource(R.string.privacy_redaction_preview_cd),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.FillBounds
+                )
+                Canvas(
+                    Modifier.fillMaxSize().pointerInput(enabled, activeStyle) {
+                        if (!enabled) return@pointerInput
+                        detectDragGestures(
+                            onDragStart = { start ->
+                                dragStart = start
+                                dragCurrent = start
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                dragCurrent = change.position
+                            },
+                            onDragEnd = {
+                                val start = dragStart
+                                val end = dragCurrent
+                                dragStart = null
+                                dragCurrent = null
+                                if (start != null && end != null && size.width > 0 && size.height > 0) {
+                                    val candidate = RedactionBox(
+                                        left = start.x / size.width,
+                                        top = start.y / size.height,
+                                        right = end.x / size.width,
+                                        bottom = end.y / size.height,
+                                        style = activeStyle
+                                    ).normalized()
+                                    if (candidate.isValid()) onAddBox(candidate)
+                                }
+                            },
+                            onDragCancel = {
+                                dragStart = null
+                                dragCurrent = null
+                            }
+                        )
+                    }
+                ) {
+                    val activePreview = if (dragStart != null && dragCurrent != null) {
+                        val s = dragStart!!
+                        val e = dragCurrent!!
+                        RedactionBox(
+                            left = s.x / size.width.coerceAtLeast(1f),
+                            top = s.y / size.height.coerceAtLeast(1f),
+                            right = e.x / size.width.coerceAtLeast(1f),
+                            bottom = e.y / size.height.coerceAtLeast(1f),
+                            style = activeStyle
+                        ).normalized()
+                    } else null
+
+                    (redactions + listOfNotNull(activePreview)).forEach { box ->
+                        val l = box.left * size.width
+                        val t = box.top * size.height
+                        val w = (box.right - box.left) * size.width
+                        val h = (box.bottom - box.top) * size.height
+                        val topLeft = Offset(l, t)
+                        val rectSize = Size(w, h)
+                        when (box.style) {
+                            RedactionStyle.MOSAIC -> {
+                                drawRect(optical.amberTint.copy(alpha = 0.72f), topLeft, rectSize)
+                                drawRect(optical.amber, topLeft, rectSize, style = Stroke(1.5.dp.toPx()))
+                            }
+                            RedactionStyle.DARKROOM_BAR -> {
+                                drawRect(Color(0xFF0B0B0D), topLeft, rectSize)
+                                drawRect(optical.hairlineStrong, topLeft, rectSize, style = Stroke(1.dp.toPx()))
+                            }
+                            RedactionStyle.AMBER_BAR -> {
+                                drawRect(optical.amber, topLeft, rectSize)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

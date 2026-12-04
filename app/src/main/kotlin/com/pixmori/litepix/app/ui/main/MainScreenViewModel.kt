@@ -103,8 +103,14 @@ class MainScreenViewModel : ViewModel() {
         state.value = previous.copy(busy = true, progress = ExportProgress(0, pending.size))
         viewModelScope.launch {
             for ((index, item) in pending.withIndex()) {
+                val batchIndex = previous.photos.indexOfFirst { it.photo.uriString == item.photo.uriString }
+                    .let { if (it >= 0) it + 1 else index + 1 }
                 val result = try {
-                    PreparedPhoto(ImageProcessor.compressAndExport(context, item.photo, previous.config, saveToGallery = false))
+                    PreparedPhoto(
+                        ImageProcessor.compressAndExport(
+                            context, item.photo, previous.config, saveToGallery = false, batchIndex = batchIndex
+                        )
+                    )
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: OutputSizeLimitExceeded) {
@@ -152,10 +158,14 @@ class MainScreenViewModel : ViewModel() {
         )
         viewModelScope.launch {
             for ((index, item) in pending.withIndex()) {
+                val batchIndex = previous.photos.indexOfFirst { it.photo.uriString == item.photo.uriString }
+                    .let { if (it >= 0) it + 1 else index + 1 }
                 val result = imageOperation {
                     val prepared = previous.prepared[item.photo.uriString]?.outcome
                     if (prepared == null) {
-                        ImageProcessor.compressAndExport(context, item.photo, previous.config, saveToGallery = true)
+                        ImageProcessor.compressAndExport(
+                            context, item.photo, previous.config, saveToGallery = true, batchIndex = batchIndex
+                        )
                     } else {
                         ImageProcessor.savePrepared(context, prepared)
                     }

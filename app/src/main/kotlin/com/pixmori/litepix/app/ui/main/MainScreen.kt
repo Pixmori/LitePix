@@ -55,6 +55,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.ImageMath
 import com.pixmori.litepix.app.data.CompressionConfig
+import com.pixmori.litepix.app.data.ExifMetadataReport
 import com.pixmori.litepix.app.data.ExportRecord
 import com.pixmori.litepix.app.data.ExportOutcome
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
@@ -63,6 +64,8 @@ import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
 fun MainScreen(
     viewModel: MainScreenViewModel = viewModel(),
     onSaved: (ExportRecord) -> Unit = {},
+    onSaveRecipe: (String, CompressionConfig) -> Unit = { _, _ -> },
+    onOpenInPrivacy: (String) -> Unit = {},
     onShare: (List<ExportOutcome>) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext
@@ -100,6 +103,8 @@ fun MainScreen(
         },
         storagePermissionDenied = permissionDenied,
         onConfig = { viewModel.setConfig(context, it) },
+        onSaveRecipe = { name -> onSaveRecipe(name, state.config) },
+        onOpenInPrivacy = onOpenInPrivacy,
         onShare = { review(state.photos.any { it.photo.uriString !in state.prepared }) },
         onClear = { viewModel.clearQueue(context) },
         onCheckSizes = { review(true) },
@@ -128,6 +133,8 @@ internal fun StudioContent(
     onSave: (Boolean) -> Unit,
     storagePermissionDenied: Boolean = false,
     onConfig: (CompressionConfig) -> Unit = {},
+    onSaveRecipe: (String) -> Unit = {},
+    onOpenInPrivacy: (String) -> Unit = {},
     onShare: () -> Unit = {},
     onClear: () -> Unit = {},
     onCheckSizes: () -> Unit = {},
@@ -135,6 +142,7 @@ internal fun StudioContent(
 ) {
     val activePhoto = state.activePhoto?.photo
     val preparedOutput = activePhoto?.let { state.prepared[it.uriString]?.outcome }
+    var compressedPreview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val multiple = state.photos.size > 1
     val hasLimit = state.config.maxOutputBytes != null
     val needsSizeCheck = hasLimit && state.photos.any { it.photo.uriString !in state.prepared }
@@ -153,21 +161,24 @@ internal fun StudioContent(
                         modifier = Modifier.weight(1f),
                         primary = true
                     ) {
-                        Text(if (needsSizeCheck) "Check sizes"
+                        Text(if (needsSizeCheck) stringResource(R.string.studio_check_sizes)
                             else stringResource(if (multiple) R.string.studio_save_batch else R.string.studio_save))
                     }
                     OpticalAction(onShare, enabled = !state.busy) {
-                        Text(if (multiple) "Share batch" else "Share")
+                        Text(stringResource(if (multiple) R.string.action_share_batch else R.string.action_share))
                     }
                 }
             }
         }
     }, topBar = {
-        OpticalHeader(stringResource(R.string.app_name), activePhoto?.let { "${state.photos.size} QUEUED" }) {
+        OpticalHeader(
+            stringResource(R.string.app_name),
+            activePhoto?.let { stringResource(R.string.studio_queued_count, state.photos.size) }
+        ) {
             if (activePhoto != null) {
-                OpticalAction(onClear, enabled = !state.busy) { Text("Clear") }
+                OpticalAction(onClear, enabled = !state.busy) { Text(stringResource(R.string.action_clear)) }
                 OpticalAction(onPick, enabled = !state.busy) {
-                    Text("+ Add")
+                    Text(stringResource(R.string.action_add))
                 }
             }
         }
@@ -189,9 +200,21 @@ internal fun StudioContent(
                 ) {
                     val preview = state.preview ?: state.activePhoto?.thumbnail
                     if (preview == null) {
-                        EmptyViewfinder(onPick, !state.busy, stringResource(R.string.studio_choose))
+                        compressedPreview = null
+                        EmptyViewfinder(
+                            onPick,
+                            !state.busy,
+                            stringResource(R.string.studio_choose),
+                            stringResource(R.string.studio_empty_title)
+                        )
                     } else {
-                        StudioViewfinder(preview, state.config, preparedOutput?.outputUri)
+                        StudioViewfinder(
+                            source = preview,
+                            config = state.config,
+                            preparedUri = preparedOutput?.outputUri,
+                            exifReport = activePhoto?.exifReport ?: ExifMetadataReport(),
+                            onCompressedPreview = { compressedPreview = it }
+                        )
                     }
                 }
             }
@@ -202,12 +225,20 @@ internal fun StudioContent(
             activePhoto?.let { photo ->
                 Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 StudioReadout(photo, state.config, preparedOutput?.outputBytes)
+                state.preview?.let { StudioHistogramCard(before = it, after = compressedPreview) }
+                OpticalAction(
+                    onClick = { onOpenInPrivacy(photo.uriString) },
+                    enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.studio_inspect_in_vault))
+                }
             }
-            StudioSettings(state.config, !state.busy, onConfig)
+            StudioSettings(state.config, !state.busy, onConfig, onSaveRecipe, state.preview)
             if (state.prepared.isNotEmpty() && !state.busy) {
                 val ready = state.prepared.values.count { it.outcome != null }
                 OpticalAction(onResults, modifier = Modifier.fillMaxWidth()) {
-                    Text("Review sizes · $ready of ${state.photos.size} ready")
+                    Text(stringResource(R.string.studio_review_sizes, ready, state.photos.size))
                 }
             }
             if (activePhoto != null) {
@@ -280,11 +311,11 @@ private fun ExportReview(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = OpticalCut,
-        title = { Text("Export results") },
+        title = { Text(stringResource(R.string.studio_export_results)) },
         text = {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${ready.size} of ${state.photos.size} photos ready")
+                Text(stringResource(R.string.studio_ready_count, ready.size, state.photos.size))
                 state.progress?.let { LinearProgressIndicator(progress = { it.completed.toFloat() / it.total }) }
                 state.photos.forEach { item ->
                     val result = state.prepared[item.photo.uriString]
@@ -292,9 +323,12 @@ private fun ExportReview(
                     val outcome = result?.outcome
                     val detail = when {
                         outcome != null -> ImageMath.formatByteSize(outcome.outputBytes)
-                        result?.overLimitBytes != null -> "Over limit · ${ImageMath.formatByteSize(result.overLimitBytes)}"
-                        result != null -> "Couldn’t prepare this photo"
-                        else -> "Waiting to process"
+                        result?.overLimitBytes != null -> stringResource(
+                            R.string.studio_over_limit,
+                            ImageMath.formatByteSize(result.overLimitBytes)
+                        )
+                        result != null -> stringResource(R.string.studio_prepare_failed)
+                        else -> stringResource(R.string.studio_waiting_process)
                     }
                     Text(detail, fontFamily = FontFamily.Monospace)
                 }
@@ -302,7 +336,10 @@ private fun ExportReview(
         },
         confirmButton = {
             OpticalAction({ onShare(ready) }, enabled = !state.busy && ready.isNotEmpty(), primary = true) {
-                Text(if (sharesAll) "Share" else "Share ready (${ready.size})")
+                Text(
+                    if (sharesAll) stringResource(R.string.action_share)
+                    else stringResource(R.string.studio_share_ready, ready.size)
+                )
             }
         },
         dismissButton = {
@@ -310,9 +347,9 @@ private fun ExportReview(
                 if (!state.busy && !sharesAll && state.prepared.values.any {
                     it.outcome == null && it.overLimitBytes == null
                 }) {
-                    OpticalAction(onRetry) { Text("Retry") }
+                    OpticalAction(onRetry) { Text(stringResource(R.string.action_retry)) }
                 }
-                OpticalAction(onDismiss) { Text("Done") }
+                OpticalAction(onDismiss) { Text(stringResource(R.string.action_done)) }
             }
         }
     )
