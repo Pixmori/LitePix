@@ -15,13 +15,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.ThemePreference
 
-internal enum class SettingsPage(val title: String, val asset: String? = null) {
-    Main("Settings"),
-    Privacy("Privacy Policy", "privacy-policy.txt"),
-    License("Open Source License", "litepix-license.txt")
+internal enum class SettingsPage(val titleRes: Int, val asset: String? = null) {
+    Main(R.string.settings_title),
+    Privacy(R.string.settings_privacy_policy, "privacy-policy.txt"),
+    License(R.string.settings_license, "litepix-license.txt")
 }
 
 @Composable
@@ -37,8 +39,8 @@ internal fun LitePixSettings(
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     Scaffold(topBar = {
-        OpticalHeader(page.title) {
-            OpticalAction(onBack) { Text("Back") }
+        OpticalHeader(stringResource(page.titleRes)) {
+            OpticalAction(onBack) { Text(stringResource(R.string.action_back)) }
         }
     }) { padding ->
         Column(
@@ -59,19 +61,26 @@ internal fun LitePixSettings(
                 }
                 SelectionContainer { Text(content, style = MaterialTheme.typography.bodyMedium) }
             } else {
-                Text("Theme Appearance", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.settings_theme_appearance), style = MaterialTheme.typography.titleMedium)
                 DarkroomCard {
                     ThemePreference.entries.forEach { item ->
-                        OpticalChoice(item == theme, { onTheme(item) }, item.label, modifier = Modifier.fillMaxWidth())
+                        val label = stringResource(
+                            when (item) {
+                                ThemePreference.SYSTEM -> R.string.theme_system
+                                ThemePreference.DARK -> R.string.theme_dark
+                                ThemePreference.LIGHT -> R.string.theme_light
+                            }
+                        )
+                        OpticalChoice(item == theme, { onTheme(item) }, label, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 OpticalAction({ onOpen(SettingsPage.Privacy) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(SettingsPage.Privacy.title)
+                    Text(stringResource(SettingsPage.Privacy.titleRes))
                 }
                 OpticalAction({ onOpen(SettingsPage.License) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(SettingsPage.License.title)
+                    Text(stringResource(SettingsPage.License.titleRes))
                 }
-                Text("LitePix $version", style = MaterialTheme.typography.bodySmall)
+                Text("${stringResource(R.string.app_name)} $version", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

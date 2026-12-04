@@ -4,11 +4,11 @@ LitePix: Photo Compressor
 Short description (74/80)
 Compress photos and remove EXIF metadata offline. Preview, save, or share.
 
-Full description (801/4000)
+Full description (841/4000)
 LitePix is a photo compressor and EXIF privacy tool that processes images on your Android device.
 
 Compress photos before you share
-Choose up to 20 photos, compare before and after, and adjust quality and dimensions. Export WebP, JPEG, or PNG, or set a per-photo file size limit and review the resulting size.
+Choose up to 20 photos, compare the original and compressed previews, and adjust quality and resolution. Export as WebP, JPEG, or PNG. Set a per-photo size limit and check the measured output before saving or sharing.
 
 Check and remove photo metadata
 Inspect embedded GPS coordinates, camera details, and capture times. Remove selected metadata from supported JPEGs or create a re-encoded copy when selective removal is unavailable.

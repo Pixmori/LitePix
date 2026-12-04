@@ -1,0 +1,25 @@
+App name (21/30)
+LitePix: Kompres Foto
+
+Short description (76/80)
+Kompres foto dan hapus EXIF secara offline. Pratinjau, simpan, atau bagikan.
+
+Full description (909/4000)
+LitePix membantu Anda memperkecil ukuran foto dan mengatur metadata yang ingin dibagikan. Pemrosesan berlangsung di perangkat Android Anda.
+
+Kompres hingga 20 foto
+Bandingkan pratinjau foto asli dan hasil kompresi, lalu sesuaikan kualitas dan resolusinya. Ekspor dalam format WebP, JPEG, atau PNG. Tetapkan batas ukuran file per foto dan periksa ukuran hasilnya sebelum menyimpan atau membagikannya.
+
+Periksa dan hapus metadata
+Lihat koordinat GPS, informasi kamera, dan waktu pengambilan yang tersimpan dalam foto. Hapus metadata tertentu dari JPEG yang didukung, atau buat salinan yang dikodekan ulang jika penghapusan per bidang tidak tersedia.
+
+Pertahankan foto asli
+Simpan salinan baru ke galeri atau bagikan lewat menu berbagi Android. Di Lab, lihat riwayat ekspor dan seberapa besar ukuran file berkurang.
+
+Pemrosesan foto berfungsi tanpa koneksi internet. Tanpa akun, iklan, atau pelacakan penggunaan.
+
+Category
+Photography
+
+Privacy Policy URL
+https://pixmori.github.io/LitePix/privacy/

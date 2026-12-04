@@ -1,0 +1,25 @@
+App name (27/30)
+LitePix: Compresor de fotos
+
+Short description (80/80)
+Comprime fotos y borra datos EXIF sin conexión. Previsualiza, guarda o comparte.
+
+Full description (895/4000)
+LitePix comprime fotos y te ayuda a controlar los metadatos que compartes. El procesamiento se realiza en tu dispositivo Android.
+
+Comprime hasta 20 fotos
+Compara la vista previa original con la comprimida y ajusta la calidad y la resolución. Exporta en WebP, JPEG o PNG. Fija un tamaño máximo por foto y comprueba el tamaño real antes de guardar o compartir.
+
+Revisa y elimina metadatos
+Consulta las coordenadas GPS, los datos de la cámara y la fecha de captura incluidos en la foto. Elimina campos específicos de los archivos JPEG compatibles o crea una copia recodificada cuando no se puedan eliminar por separado.
+
+Conserva tus originales
+Guarda una copia nueva en tu galería o compártela desde el menú de Android. En Lab, consulta el historial de exportación y cuánto se redujo el tamaño de los archivos.
+
+El procesamiento funciona sin conexión. Sin cuentas, anuncios ni seguimiento de uso.
+
+Category
+Photography
+
+Privacy Policy URL
+https://pixmori.github.io/LitePix/privacy/

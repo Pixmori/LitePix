@@ -1,0 +1,25 @@
+App name (21/30)
+LitePix：照片压缩与 EXIF 清理
+
+Short description (35/80)
+离线压缩照片、清理 EXIF。支持批量处理、前后对比和按目标体积导出。
+
+Full description (311/4000)
+LitePix 是一款照片压缩与 EXIF 清理工具，照片在 Android 设备上处理。
+
+一次压缩最多 20 张照片
+对比原图和压缩预览，调整画质与分辨率，导出为 WebP、JPEG 或 PNG。也可以为每张照片设置文件大小上限，保存或分享前查看输出文件的实际大小。
+
+查看和清理照片元数据
+检查照片内嵌的 GPS 坐标、相机信息和拍摄时间。对于支持的 JPEG，可选择要删除的字段。无法逐项清理时，可以重新编码生成副本。
+
+保留原图，按需保存和分享
+把处理后的副本保存到相册，或通过 Android 系统分享面板发送。到 Lab 查看导出历史，以及输出文件缩小了多少。
+
+支持离线处理，无需账号，没有广告或使用分析。
+
+Category
+Photography
+
+Privacy Policy URL
+https://pixmori.github.io/LitePix/privacy/
