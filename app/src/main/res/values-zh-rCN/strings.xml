@@ -148,6 +148,16 @@
     <string name="privacy_scrub_save">清理并保存</string>
     <string name="privacy_clean_share">脱敏分享</string>
     <string name="privacy_change_photo">更换照片</string>
+    <string name="privacy_studio_handoff_title">从工作室队列导入</string>
+    <string name="privacy_studio_handoff_action">导入 %1$s</string>
+    <string name="privacy_scope_title">可清理的隐私内容</string>
+    <string name="privacy_scope_gps_desc">精确经纬度、海拔高度与 GPS 时间戳</string>
+    <string name="privacy_scope_device_desc">相机品牌、型号、镜头与设备序列号</string>
+    <string name="privacy_scope_time_desc">原始拍摄日期与时间标签</string>
+    <string name="privacy_scope_redaction_desc">拖拽绘制马赛克或遮挡条，保护人脸、车牌与文字</string>
+    <string name="privacy_modes_title">清理模式说明</string>
+    <string name="privacy_mode_jpeg">JPEG（无 XMP）：支持保留 ICC 色彩配置的无损分项擦除。</string>
+    <string name="privacy_mode_reencode">WebP / PNG 或含视觉打码：触发干净全量重编码并剥离全部元数据。</string>
 
     <!-- Lab & Settings -->
     <string name="lab_exports_note">%1$d 次导出</string>
@@ -169,4 +179,6 @@
     <string name="settings_privacy_policy">隐私政策</string>
     <string name="settings_license">开源协议</string>
     <string name="settings_theme_appearance">外观主题</string>
+    <string name="settings_language">应用语言</string>
+    <string name="language_system">跟随系统</string>
 </resources>

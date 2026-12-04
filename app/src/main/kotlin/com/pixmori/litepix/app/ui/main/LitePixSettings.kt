@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pixmori.litepix.app.R
+import com.pixmori.litepix.app.data.LanguagePreference
 import com.pixmori.litepix.app.data.ThemePreference
 
 internal enum class SettingsPage(val titleRes: Int, val asset: String? = null) {
@@ -30,7 +31,9 @@ internal enum class SettingsPage(val titleRes: Int, val asset: String? = null) {
 internal fun LitePixSettings(
     page: SettingsPage,
     theme: ThemePreference,
+    language: LanguagePreference,
     onTheme: (ThemePreference) -> Unit,
+    onLanguage: (LanguagePreference) -> Unit,
     onOpen: (SettingsPage) -> Unit,
     onBack: () -> Unit
 ) {
@@ -72,6 +75,14 @@ internal fun LitePixSettings(
                             }
                         )
                         OpticalChoice(item == theme, { onTheme(item) }, label, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
+                DarkroomCard {
+                    LanguagePreference.entries.forEach { item ->
+                        val label = if (item == LanguagePreference.SYSTEM) stringResource(R.string.language_system)
+                            else item.nativeLabel
+                        OpticalChoice(item == language, { onLanguage(item) }, label, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 OpticalAction({ onOpen(SettingsPage.Privacy) }, modifier = Modifier.fillMaxWidth()) {

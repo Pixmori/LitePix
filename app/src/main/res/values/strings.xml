@@ -150,6 +150,16 @@
     <string name="privacy_scrub_save">Scrub &amp; Save</string>
     <string name="privacy_clean_share">Clean Share</string>
     <string name="privacy_change_photo">Change photo</string>
+    <string name="privacy_studio_handoff_title">From Studio Queue</string>
+    <string name="privacy_studio_handoff_action">Import %1$s</string>
+    <string name="privacy_scope_title">What Gets Scrubbed</string>
+    <string name="privacy_scope_gps_desc">Coordinates, altitude, and GPS timestamps</string>
+    <string name="privacy_scope_device_desc">Camera make, model, lens, and serial numbers</string>
+    <string name="privacy_scope_time_desc">Original capture date and time tags</string>
+    <string name="privacy_scope_redaction_desc">Mosaic or darkroom bars for faces, plates, and text</string>
+    <string name="privacy_modes_title">Clean Modes</string>
+    <string name="privacy_mode_jpeg">JPEG (without XMP): Granular EXIF scrub preserving ICC color profile.</string>
+    <string name="privacy_mode_reencode">WebP, PNG, or visual redaction: Clean full re-encode stripping all metadata.</string>
 
     <!-- Lab & Settings -->
     <string name="lab_exports_note">%1$d EXPORTS</string>
@@ -171,4 +181,6 @@
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_license">Open Source License</string>
     <string name="settings_theme_appearance">Theme Appearance</string>
+    <string name="settings_language">Language</string>
+    <string name="language_system">Follow System</string>
 </resources>

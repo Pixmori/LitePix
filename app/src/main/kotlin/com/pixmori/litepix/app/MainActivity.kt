@@ -1,6 +1,8 @@
 package com.pixmori.litepix.app
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,11 +17,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
+import com.pixmori.litepix.app.data.LanguagePreference
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
   private var incomingUris by mutableStateOf<List<Uri>>(emptyList())
   private var incomingVersion by mutableIntStateOf(0)
+
+  override fun attachBaseContext(newBase: Context) {
+    val prefName = newBase.getSharedPreferences("darkroom", Context.MODE_PRIVATE).getString("language", null)
+    val language = LanguagePreference.entries.firstOrNull { it.name == prefName } ?: LanguagePreference.SYSTEM
+    val tag = language.tag
+    if (tag == null) {
+      super.attachBaseContext(newBase)
+    } else {
+      val locale = Locale.forLanguageTag(tag)
+      val config = Configuration(newBase.resources.configuration).apply {
+        setLocale(locale)
+        setLayoutDirection(locale)
+      }
+      super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)

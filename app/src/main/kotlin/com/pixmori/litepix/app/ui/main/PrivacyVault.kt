@@ -16,6 +16,11 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,12 +31,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.ExportRecord
@@ -49,6 +56,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun PrivacyVault(
     onSaved: (ExportRecord) -> Unit,
+    studioActivePhoto: QueuedPhoto? = null,
     handoffUri: String? = null,
     handoffVersion: Int = 0,
     onConsumeHandoff: () -> Unit = {},
@@ -137,25 +145,118 @@ internal fun PrivacyVault(
     val permission = rememberLauncherForActivityResult(RequestPermission()) { granted ->
         if (granted) export(true) else status = context.getString(R.string.privacy_android9_permission)
     }
-    Scaffold(topBar = {
-        OpticalHeader(stringResource(R.string.privacy_title)) {
+    val canExport = !busy && photo != null && (!granular || gps || device || time || hasRedactions)
+    Scaffold(
+        bottomBar = {
             if (photo != null) {
-                OpticalAction({
-                    gps = true; device = true; time = true; keepProfile = true
-                    redactions.clear()
-                    status = null
-                }, enabled = !busy) { Text(stringResource(R.string.action_reset)) }
+                Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OpticalAction(
+                            onClick = {
+                                if (Build.VERSION.SDK_INT < 29 &&
+                                    context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                                ) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else export(true)
+                            },
+                            enabled = canExport,
+                            modifier = Modifier.weight(1f),
+                            primary = true
+                        ) {
+                            Text(stringResource(R.string.privacy_scrub_save))
+                        }
+                        OpticalAction(onClick = { export(false) }, enabled = canExport) {
+                            Text(stringResource(R.string.privacy_clean_share))
+                        }
+                    }
+                }
+            }
+        },
+        topBar = {
+            OpticalHeader(stringResource(R.string.privacy_title)) {
+                if (photo != null) {
+                    OpticalAction({
+                        gps = true; device = true; time = true; keepProfile = true
+                        redactions.clear()
+                        status = null
+                    }, enabled = !busy) { Text(stringResource(R.string.action_reset)) }
+                    OpticalAction({
+                        picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                    }, enabled = !busy) { Text(stringResource(R.string.privacy_change_photo)) }
+                }
             }
         }
-    }) { padding ->
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (photo == null) {
-                Surface(shape = OpticalCut, color = MaterialTheme.colorScheme.surface) {
+                Surface(
+                    shape = OpticalCut,
+                    border = BorderStroke(1.dp, LocalDarkroomColors.current.hairlineStrong),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
                     Box(Modifier.fillMaxWidth().height(240.dp)) {
                         EmptyViewfinder({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                             !busy, stringResource(R.string.privacy_choose_photo), stringResource(R.string.privacy_empty_title))
                     }
+                }
+                if (studioActivePhoto != null) {
+                    DarkroomCard {
+                        Text(stringResource(R.string.privacy_studio_handoff_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${ImageMath.formatByteSize(studioActivePhoto.sizeBytes)} · ${studioActivePhoto.width} × ${studioActivePhoto.height}",
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        OpticalAction(
+                            onClick = {
+                                uri = studioActivePhoto.uriString
+                                status = null
+                                redactions.clear()
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                stringResource(R.string.privacy_studio_handoff_action, studioActivePhoto.displayName),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Text(stringResource(R.string.privacy_scope_title), style = MaterialTheme.typography.titleMedium)
+                DarkroomCard {
+                    PrivacyScopeRow(
+                        Icons.Outlined.LocationOn,
+                        stringResource(R.string.privacy_field_gps),
+                        stringResource(R.string.privacy_scope_gps_desc)
+                    )
+                    HorizontalDivider()
+                    PrivacyScopeRow(
+                        Icons.Outlined.PhotoCamera,
+                        stringResource(R.string.privacy_field_device),
+                        stringResource(R.string.privacy_scope_device_desc)
+                    )
+                    HorizontalDivider()
+                    PrivacyScopeRow(
+                        Icons.Outlined.Schedule,
+                        stringResource(R.string.privacy_field_timestamp),
+                        stringResource(R.string.privacy_scope_time_desc)
+                    )
+                    HorizontalDivider()
+                    PrivacyScopeRow(
+                        Icons.Outlined.VisibilityOff,
+                        stringResource(R.string.privacy_redaction_title),
+                        stringResource(R.string.privacy_scope_redaction_desc)
+                    )
+                }
+                Text(stringResource(R.string.privacy_modes_title), style = MaterialTheme.typography.titleMedium)
+                DarkroomCard {
+                    Text(stringResource(R.string.privacy_mode_jpeg), style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    Text(stringResource(R.string.privacy_mode_reencode), style = MaterialTheme.typography.bodySmall)
                 }
             }
             photo?.let { selected ->
@@ -248,25 +349,24 @@ internal fun PrivacyVault(
                     stringResource(if (hasRedactions) R.string.privacy_redaction_reencode_note else R.string.privacy_full_reencode_note),
                     style = MaterialTheme.typography.bodySmall
                 )
-                val canExport = !busy && (!granular || gps || device || time || hasRedactions)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OpticalAction({
-                        if (Build.VERSION.SDK_INT < 29 &&
-                            context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-                        ) permission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else export(true)
-                    }, enabled = canExport, modifier = Modifier.weight(1f), primary = true) {
-                        Text(stringResource(R.string.privacy_scrub_save))
-                    }
-                    OpticalAction({ export(false) }, enabled = canExport) {
-                        Text(stringResource(R.string.privacy_clean_share))
-                    }
-                }
-                OpticalAction({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, enabled = !busy) {
-                    Text(stringResource(R.string.privacy_change_photo))
-                }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             status?.let { Text(it) }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyScopeRow(icon: ImageVector, title: String, detail: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = LocalDarkroomColors.current.accentInk, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

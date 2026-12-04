@@ -150,6 +150,16 @@
     <string name="privacy_scrub_save">Limpiar y guardar</string>
     <string name="privacy_clean_share">Compartir limpio</string>
     <string name="privacy_change_photo">Cambiar foto</string>
+    <string name="privacy_studio_handoff_title">Desde la cola de Estudio</string>
+    <string name="privacy_studio_handoff_action">Importar %1$s</string>
+    <string name="privacy_scope_title">Qué se elimina</string>
+    <string name="privacy_scope_gps_desc">Coordenadas, altitud y marcas de tiempo GPS</string>
+    <string name="privacy_scope_device_desc">Marca, modelo, lente y números de serie</string>
+    <string name="privacy_scope_time_desc">Etiquetas de fecha y hora de captura</string>
+    <string name="privacy_scope_redaction_desc">Mosaico o barras oscuras para rostros, matrículas y texto</string>
+    <string name="privacy_modes_title">Modos de limpieza</string>
+    <string name="privacy_mode_jpeg">JPEG (sin XMP): Limpieza EXIF selectiva conservando el perfil de color ICC.</string>
+    <string name="privacy_mode_reencode">WebP, PNG o censura visual: Recodificación limpia que elimina todos los metadatos.</string>
 
     <!-- Lab & Settings -->
     <string name="lab_exports_note">%1$d EXP.</string>
@@ -171,4 +181,6 @@
     <string name="settings_privacy_policy">Política de privacidad</string>
     <string name="settings_license">Licencia de código abierto</string>
     <string name="settings_theme_appearance">Apariencia</string>
+    <string name="settings_language">Idioma</string>
+    <string name="language_system">Seguir al sistema</string>
 </resources>

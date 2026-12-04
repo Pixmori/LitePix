@@ -148,6 +148,16 @@
     <string name="privacy_scrub_save">Hapus &amp; Simpan</string>
     <string name="privacy_clean_share">Bagikan Bersih</string>
     <string name="privacy_change_photo">Ganti foto</string>
+    <string name="privacy_studio_handoff_title">Dari Antrean Studio</string>
+    <string name="privacy_studio_handoff_action">Impor %1$s</string>
+    <string name="privacy_scope_title">Yang Dihapus</string>
+    <string name="privacy_scope_gps_desc">Koordinat, ketinggian, dan waktu GPS</string>
+    <string name="privacy_scope_device_desc">Merek kamera, model, lensa, dan nomor seri</string>
+    <string name="privacy_scope_time_desc">Tag tanggal dan waktu pengambilan foto</string>
+    <string name="privacy_scope_redaction_desc">Mosaik atau bilah gelap untuk wajah, pelat, dan teks</string>
+    <string name="privacy_modes_title">Mode Pembersihan</string>
+    <string name="privacy_mode_jpeg">JPEG (tanpa XMP): Hapus EXIF selektif sambil menjaga profil warna ICC.</string>
+    <string name="privacy_mode_reencode">WebP, PNG, atau sensor visual: Pengkodean ulang penuh untuk menghapus semua metadata.</string>
 
     <!-- Lab & Settings -->
     <string name="lab_exports_note">%1$d EKSPOR</string>
@@ -169,4 +179,6 @@
     <string name="settings_privacy_policy">Kebijakan Privasi</string>
     <string name="settings_license">Lisensi Sumber Terbuka</string>
     <string name="settings_theme_appearance">Tampilan Tema</string>
+    <string name="settings_language">Bahasa</string>
+    <string name="language_system">Ikuti Sistem</string>
 </resources>

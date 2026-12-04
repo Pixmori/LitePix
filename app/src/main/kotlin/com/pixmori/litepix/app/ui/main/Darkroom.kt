@@ -62,6 +62,10 @@ fun Darkroom(
         mutableStateOf(ThemePreference.entries.firstOrNull { it.name == preferences.getString("theme", null) }
             ?: ThemePreference.DARK)
     }
+    var language by remember {
+        mutableStateOf(LanguagePreference.entries.firstOrNull { it.name == preferences.getString("language", null) }
+            ?: LanguagePreference.SYSTEM)
+    }
     var records by remember {
         mutableStateOf(runCatching {
             Json.decodeFromString<List<ExportRecord>>(preferences.getString("exports", "[]") ?: "[]")
@@ -119,8 +123,17 @@ fun Darkroom(
             }
             BackHandler(onBack = goBack)
             LitePixSettings(
-                page, theme,
+                page = page,
+                theme = theme,
+                language = language,
                 onTheme = { theme = it; preferences.edit().putString("theme", it.name).apply() },
+                onLanguage = {
+                    if (it != language) {
+                        language = it
+                        preferences.edit().putString("language", it.name).commit()
+                        (context as? Activity)?.recreate()
+                    }
+                },
                 onOpen = { settingsPage = it },
                 onBack = goBack
             )
@@ -195,6 +208,7 @@ fun Darkroom(
                         }
                         DarkroomTab.Privacy -> PrivacyVault(
                             onSaved = onSaved,
+                            studioActivePhoto = studioState.activePhoto?.photo,
                             handoffUri = privacyHandoffUri,
                             handoffVersion = privacyHandoffVersion,
                             onConsumeHandoff = { privacyHandoffUri = null }

@@ -47,6 +47,14 @@ enum class ThemePreference(val label: String) {
     LIGHT("Gallery Light")
 }
 
+enum class LanguagePreference(val tag: String?, val nativeLabel: String) {
+    SYSTEM(null, "System"),
+    ENGLISH("en", "English"),
+    CHINESE("zh-CN", "简体中文"),
+    INDONESIAN("id", "Bahasa Indonesia"),
+    SPANISH("es", "Español")
+}
+
 enum class AlphaFlattenBackground(val label: String, val argb: Int?) {
     NONE("Transparent", null),
     BLACK("Black", 0xFF000000.toInt()),
