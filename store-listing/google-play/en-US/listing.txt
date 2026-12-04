@@ -1,0 +1,38 @@
+App name (25/30)
+LitePix: Photo Compressor
+
+Short description (74/80)
+Compress photos and remove EXIF metadata offline. Preview, save, or share.
+
+Full description (801/4000)
+LitePix is a photo compressor and EXIF privacy tool that processes images on your Android device.
+
+Compress photos before you share
+Choose up to 20 photos, compare before and after, and adjust quality and dimensions. Export WebP, JPEG, or PNG, or set a per-photo file size limit and review the resulting size.
+
+Check and remove photo metadata
+Inspect embedded GPS coordinates, camera details, and capture times. Remove selected metadata from supported JPEGs or create a re-encoded copy when selective removal is unavailable.
+
+Save or share copies
+Save results to your gallery or send them through Android's share panel. LitePix keeps your original photos intact. Lab shows your export history and how much smaller your output files were.
+
+No account, ads, or analytics. Photo processing works offline.
+
+Category
+Photography
+
+Privacy Policy URL
+https://pixmori.github.io/LitePix/privacy/
+
+Support email
+Enter your public support email in Play Console.
+
+Image credit
+NASA, Apollo 17, AS17-148-22727. Used as sample content; no endorsement implied.
+https://images.nasa.gov/details/as17-148-22727
+
+Screenshot alt text (upload in this order)
+01 Studio displays a photo with a before-and-after divider and its estimated compressed file size.
+02 Studio shows file size presets, compression quality, resolution, and output format.
+03 Privacy Vault shows controls for removing GPS, camera details, and capture timestamps.
+04 Lab displays output size reduction, built-in recipes, and a recent export.
