@@ -21,6 +21,7 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 
 ### Completed
 - [x] **Launch screen:** Use the LitePix viewfinder on a black background through the Android 12+ system splash screen and the Android 9–11 starting window.
+- [x] **Studio comparison:** Align the Before/After divider with the slider thumb for the full drag range.
 - [x] **Workflow audit fixes:** Verify GPS removal from granular JPEG exports, bound Studio export decode memory, label Lab's cumulative output size reduction, and disable recipe application during Studio processing.
 - [x] **Android App Identity:** Use `com.pixmori.litepix.app` for the application ID, namespace, and Kotlin source and test packages. FileProvider derives its authority from the application ID.
 - [x] **Launcher Icon:** Obsidian adaptive icon with an amber viewfinder, shared by the standard and round launcher entries.
@@ -43,42 +44,39 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 - [x] **1.1 Image Models & Estimation Math (`data/ImageModels.kt`):**
   - Define `OutputFormat` (`WEBP`, `JPEG`, `PNG`), `ResolutionOption` (`ORIGINAL`, `MAX_1920`, `MAX_1080`, `MAX_1440`), `TargetPreset` (`UNDER_200KB`, `UNDER_500KB`, `BALANCED`, `ARCHIVE`), `QueuedPhoto`, `ExifMetadataReport`, `ScrubSelection`, `ExportRecord`, `DarkroomRecipe`, and `ThemePreference`.
   - Implement pure-Kotlin helper functions for `inSampleSize` calculation, scaled target dimensions, and estimated output byte calculation (fully unit-testable without Android Context).
-- [ ] **1.2 Image & EXIF Processor (`data/ImageProcessor.kt`) — Studio WebP path verified on API 36:**
+- [x] **1.2 Image & EXIF Processor (`data/ImageProcessor.kt`):**
   - `inspectImage(context, uri)`: read file name/size via `ContentResolver`, bounds via `BitmapFactory.Options(inJustDecodeBounds = true)`, and EXIF fields (`GPS` lat/lng/altitude, camera make/model, lens/exposure, timestamp, `TAG_ORIENTATION`, total populated tag count).
   - `loadOrientedPreview(context, uri, maxEdge = 1080)`: decode downsampled `Bitmap` and normalize rotation using EXIF `Orientation` + `Matrix` so portrait photos never display or export rotated.
   - `compressAndExport(...)`: decode with `inSampleSize`, apply orientation `Matrix`, scale to max edge, compress (`WEBP_LOSSY` on API 30+, `WEBP` on API 29, `JPEG`, `PNG`) while stripping metadata cleanly, and write either to `MediaStore` (`Pictures/LitePix`) or `cacheDir/shared/` (`FileProvider` URI for Clean Share).
   - `scrubExifAndExport(...)`: granular metadata removal (`GPS & Altitude`, `Device & Lens`, `Timestamp`, optional `ICC/Full re-encode`) with verified clean copy output.
-- [ ] **1.3 Local Ledger & Preferences Store (`data/RecordsStore.kt`):**
+- [x] **1.3 Local Ledger & Preferences (`Darkroom.kt` SharedPreferences):**
   - [x] Persist gallery export history and appearance with SharedPreferences. Lab derives storage savings and format breakdown from actual exports.
-  - Persist `ExportRecord` list, total bytes reclaimed, format breakdown (WebP / JPEG / EXIF-only), custom/default `DarkroomRecipe` presets, and user preferences (`ThemePreference`, default quality/format) via `SharedPreferences` + `kotlinx.serialization.json`.
+  - [x] Persist `ExportRecord` list, total bytes reclaimed, format breakdown (WebP / JPEG / EXIF-only), custom/default `DarkroomRecipe` presets, and `ThemePreference` via `SharedPreferences` + `kotlinx.serialization.json`.
 
 ### Phase 2 — State & ViewModel Architecture (`ui/`)
-- [ ] **2.1 Unified State & Actions (`ui/LitePixViewModel.kt`):**
-  - Manage bottom-dock tab navigation (`Studio`, `Privacy`, `Lab`).
-  - Manage Studio batch queue, active preview index, `Before/After` split ratio, `1:1 Loupe` zoom toggle, preset selection, quality slider (`15..100`), resolution, format, and `Strip EXIF` toggle.
-  - Manage Privacy Vault selected photo, parsed `ExifMetadataReport`, granular `Scrub` / `Keep` toggles, and clean confirmation state.
-  - Manage Lab ledger summary, recipe application (one-tap apply to Studio), history clearing, and live app theme switching (`System` / `Obsidian Dark` / `Gallery Light`).
-  - Expose one-shot UI events for `Clean Share` intent launching and snackbar feedback.
+- [x] **2.1 State & Actions (`MainScreenViewModel.kt`, `Darkroom.kt`, `PrivacyVault.kt`):**
+  - [x] Manage bottom-dock tab navigation (`Studio`, `Privacy`, `Lab`) and single-photo handoff.
+  - [x] Manage Studio batch queue, active preview index, `Before/After` split ratio, `1:1 Loupe` zoom toggle, preset selection, quality slider (`15..100`), resolution, format, and metadata controls.
+  - [x] Manage Privacy Vault selected photo, parsed `ExifMetadataReport`, granular `Scrub` / `Keep` toggles, and clean confirmation state.
+  - [x] Manage Lab ledger summary, recipe application (one-tap apply to Studio), history clearing, and live app theme switching (`System` / `Obsidian Dark` / `Gallery Light`).
+  - [x] Expose UI events for `Clean Share` intent launching and snackbar feedback.
 
-### Phase 3 — Optical Darkroom Compose UI (`ui/screens/`)
-- [ ] **3.1 Shared Darkroom Components (`ui/components/`):**
+### Phase 3 — Optical Darkroom Compose UI (`ui/main/`)
+- [x] **3.1 Shared Darkroom Components (`OpticalComponents.kt`, `StudioControls.kt`):**
   - [x] Compose viewfinder reticle, vernier tick marks, monospace readouts, and bottom navigation.
   - [x] Custom Compose controls across Studio, Privacy Vault, and Lab with chamfered actions, calibrated sliders, an instrument-grid empty state, and a custom dock.
-  - Corner-reticle viewfinder frame, Vernier tick-scale quality slider, segmented pill groups, `tabular-nums` metric readouts, and bottom precision navigation dock (`>= 48dp` touch targets, edge-to-edge safe-area padding, zero Emoji icons).
-- [ ] **3.2 `StudioScreen.kt` (Tab 01):**
+- [x] **3.2 `MainScreen.kt` (Studio Tab):**
   - [x] System `PickMultipleVisualMedia` launcher (up to 20 photos), thumbnail filmstrip, oriented preview, and source dimensions and size.
   - [x] Sequential Balanced WebP export of the selected photo or batch to `Pictures/LitePix`, with progress and retry for unsaved photos.
   - [x] Encoded Before/After preview with drag divider, pixel-scale preview loupe, estimated size and savings, target presets, quality slider, and resolution/format selectors.
   - [x] Per-photo byte limit with 200 KB and 500 KB presets and custom input. Review measured outputs before saving or sharing. JPEG and WebP can lower quality and resize; PNG resizes while retaining its format.
   - [x] Share the prepared batch from temporary FileProvider copies. The review identifies failures and excludes them from the shared output.
-- [ ] **3.3 `PrivacyVaultScreen.kt` (Tab 02):**
+- [x] **3.3 `PrivacyVault.kt` (Privacy Tab):**
   - [x] Single-photo picker, GPS radar, JPEG field controls, full re-encode when granular cleanup is unavailable, gallery save, and system share.
-  - Single-photo `PickVisualMedia` launcher, GPS exposure radar card (`EXPOSED` vs `REDACTED · NO GPS`), granular metadata toggle rows (`Scrub` / `Keep`), `Scrub Selected & Save` + `Clean Share` CTAs.
-- [ ] **3.4 `LabScreen.kt` (Tab 03):**
-  - [x] Storage reclaimed, format breakdown, built-in recipes, recent exports, clear history, and persistent theme selection.
-  - Storage Reclaimed summary with 3-segment breakdown bar (`WebP` / `JPEG` / `EXIF`), Saved Darkroom Recipes (tap to apply), Recent Exports list with `Clear Log`, Theme Appearance selector, and Zero-Permission Offline Guarantee card.
-- [ ] **3.5 App Wiring (`MainActivity.kt`, `Navigation.kt`, `res/values/strings.xml`):**
-  - Connect `LitePixViewModel` theme preference into `LitePixTheme(darkTheme = ...)`, wire Clean Share `Intent.ACTION_SEND` with `FLAG_GRANT_READ_URI_PERMISSION`, and clean up unused template stubs.
+- [x] **3.4 `Darkroom.kt` (Lab Tab):**
+  - [x] Storage reclaimed, format breakdown, built-in & custom recipes, recent exports, clear history, and persistent theme selection.
+- [x] **3.5 App Wiring (`MainActivity.kt`, `Navigation.kt`, `Darkroom.kt`):**
+  - [x] Connect theme preference into `LitePixTheme(darkTheme = ...)`, wire Clean Share `Intent.ACTION_SEND` / `ACTION_SEND_MULTIPLE` with `FLAG_GRANT_READ_URI_PERMISSION`, and clean up unused template stubs.
 
 ### Phase 4 — Verification & Google Play Release Prep
 - [ ] **4.1 Automated Tests:**
@@ -88,12 +86,32 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
   - Run `.\gradlew.bat --no-daemon --console=plain testDebugUnitTest assembleDebug` cleanly with 0 failures.
 - [ ] **4.2 Release Hardening:**
   - [x] Configure local Release signing with a PKCS12 keystore and separate password properties in the Git-ignored project `signing/` directory.
-  - Enable `isMinifyEnabled = true` and `isShrinkResources = true` for `release` build in `app/build.gradle.kts`, verify `.\gradlew.bat bundleRelease` builds `.aab` cleanly.
-  - Confirm merged `AndroidManifest.xml` has zero unintended permissions.
+  - [x] Enable `isMinifyEnabled = true` and `isShrinkResources = true` for `release` build in `app/build.gradle.kts`, verify `.\gradlew.bat bundleRelease` builds `.aab` cleanly.
+  - [x] Confirm merged `AndroidManifest.xml` has zero unintended permissions.
   - Review the current Compose dependency's `libandroidx.graphics.path.so` and AndroidX Core's app-scoped dynamic receiver permission against the release constraints.
-  - Prepare store listing assets (512×512 icon, 1024×500 feature graphic, dark/light screenshots) and static Privacy Policy HTML.
+  - [x] Prepare the English store description, 512×512 icon, 1024×500 feature graphic, and four 1080×1920 phone screenshots.
+  - [x] Prepare Google Play listing text for English, Simplified Chinese, Latin American Spanish, and Indonesian.
   - [x] Add Lab settings with theme selection, version, offline Privacy Policy, and the LitePix MIT license.
   - [x] Refine the Lab settings and recipe actions, and bundle Instrument Sans as the interface font.
   - [x] Keep Settings in the Lab header and place Clear Log next to Recent Exports.
   - [x] Use outline-only secondary controls and choices in Studio and Privacy Vault, with amber reserved for primary actions and active choices.
   - Publish the policy at a public URL with a privacy contact and complete the Play Console Data safety form. Resolve Android Auto Backup handling of export history before finalizing those disclosures.
+
+---
+
+## 4. Extended Feature Roadmap (Offline Native Capabilities)
+
+### Milestone A — Quick Entry & Workflow Foundations
+- [x] **A.1 Share-to-LitePix (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`):** Receive `image/*` shares from external apps in `MainActivity`, pass them into `Darkroom` / `Studio`, and support single-photo handoff to Privacy Vault.
+- [x] **A.2 Custom Darkroom Recipes (`DarkroomRecipe`):** Save current Studio compression settings as named custom recipes, persist via `SharedPreferences` + `kotlinx.serialization`, and apply or delete them from Lab.
+- [x] **A.3 Alpha Flattening & Batch Naming:** Flatten transparent images onto a selectable background (`None`, `Black`, `White`, `Darkroom`) when encoding JPEG/WebP, and support batch output naming patterns (`{name}_lite`, `LitePix_{date}_{index}`, `{name}_compressed`).
+
+### Milestone B — Privacy Vault Visual Redaction
+- [x] **B.1 Optical Redaction:** Interactive touch/drag redaction regions in Privacy Vault supporting pixelation mosaic and solid darkroom/amber bars, applied during the single clean export pass.
+
+### Milestone C — Studio Crop & EXIF Matting Frame
+- [x] **C.1 Aspect Ratio Crop:** Free, `1:1`, `4:5`, `16:9`, and `9:16` normalized crop rects applied before resizing/encoding.
+- [x] **C.2 Darkroom Matting Frame:** Optional minimalist white/obsidian border displaying camera make/model and exposure telemetry (with optional date/location hiding) before stripping file EXIF.
+
+### Milestone D — Optical Telemetry
+- [x] **D.1 Luminance Histogram:** Collapsible Studio preview histogram comparing original vs. compressed tonal distribution.
