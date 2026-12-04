@@ -177,6 +177,12 @@ internal fun PrivacyVault(
             OpticalHeader(stringResource(R.string.privacy_title)) {
                 if (photo != null) {
                     OpticalAction({
+                        uri = null
+                        gps = true; device = true; time = true; keepProfile = true
+                        redactions.clear()
+                        status = null
+                    }, enabled = !busy) { Text(stringResource(R.string.action_clear)) }
+                    OpticalAction({
                         gps = true; device = true; time = true; keepProfile = true
                         redactions.clear()
                         status = null
@@ -196,7 +202,7 @@ internal fun PrivacyVault(
                     border = BorderStroke(1.dp, LocalDarkroomColors.current.hairlineStrong),
                     color = MaterialTheme.colorScheme.surface
                 ) {
-                    Box(Modifier.fillMaxWidth().height(240.dp)) {
+                    Box(Modifier.fillMaxWidth().height(260.dp)) {
                         EmptyViewfinder({ picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                             !busy, stringResource(R.string.privacy_choose_photo), stringResource(R.string.privacy_empty_title))
                     }

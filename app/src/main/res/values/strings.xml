@@ -91,6 +91,10 @@
     <string name="studio_histogram_title">Luminance Histogram</string>
     <string name="studio_histogram_expanded">Base (gray) vs. Output (amber)</string>
     <string name="studio_histogram_collapsed">Tap to inspect tonal distribution</string>
+    <string name="studio_advanced_title">Advanced Options</string>
+    <string name="studio_advanced_default">Default</string>
+    <string name="studio_histogram_cd">Toggle luminance histogram</string>
+    <string name="studio_privacy_cd">Inspect and redact in Privacy Vault</string>
     <string name="studio_export_results">Export results</string>
     <string name="studio_ready_count">%1$d of %2$d photos ready</string>
     <string name="studio_over_limit">Over limit · %1$s</string>

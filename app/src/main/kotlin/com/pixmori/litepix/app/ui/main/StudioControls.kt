@@ -177,18 +177,11 @@ internal fun StudioReadout(photo: QueuedPhoto, config: CompressionConfig, actual
 }
 
 @Composable
-internal fun StudioSettings(
+internal fun StudioPresetStrip(
     config: CompressionConfig,
     enabled: Boolean,
-    onChange: (CompressionConfig) -> Unit,
-    onSaveRecipe: (String) -> Unit = {},
-    previewBitmap: Bitmap? = null
+    onChange: (CompressionConfig) -> Unit
 ) {
-    var chooseLimit by rememberSaveable { mutableStateOf(false) }
-    var limitInput by rememberSaveable { mutableStateOf("") }
-    var saveRecipeDialog by rememberSaveable { mutableStateOf(false) }
-    var recipeNameInput by rememberSaveable { mutableStateOf("") }
-    var showCropDialog by rememberSaveable { mutableStateOf(false) }
     DarkroomCard {
         Text(stringResource(R.string.studio_compression), style = MaterialTheme.typography.titleMedium)
         TargetPreset.entries.chunked(2).forEach { presets ->
@@ -214,16 +207,25 @@ internal fun StudioSettings(
                 }
             }
         }
-        OpticalAction({
-            limitInput = config.maxOutputBytes?.div(1024)?.toString().orEmpty()
-            chooseLimit = true
-        }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(
-                config.maxOutputBytes?.let {
-                    stringResource(R.string.studio_per_photo_limit, ImageMath.formatByteSize(it))
-                } ?: stringResource(R.string.studio_set_size_limit)
-            )
-        }
+    }
+}
+
+@Composable
+internal fun StudioSettings(
+    config: CompressionConfig,
+    enabled: Boolean,
+    onChange: (CompressionConfig) -> Unit,
+    onSaveRecipe: (String) -> Unit = {},
+    previewBitmap: Bitmap? = null
+) {
+    var chooseLimit by rememberSaveable { mutableStateOf(false) }
+    var limitInput by rememberSaveable { mutableStateOf("") }
+    var saveRecipeDialog by rememberSaveable { mutableStateOf(false) }
+    var recipeNameInput by rememberSaveable { mutableStateOf("") }
+    var showCropDialog by rememberSaveable { mutableStateOf(false) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    StudioPresetStrip(config, enabled, onChange)
+    DarkroomCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.studio_compression_quality))
             Text("${config.quality}%", fontFamily = FontFamily.Monospace)
@@ -260,7 +262,47 @@ internal fun StudioSettings(
                 Text(stringResource(R.string.studio_keep_capture_date))
             }
         }
-        Text(stringResource(R.string.studio_aspect_crop), style = MaterialTheme.typography.labelLarge)
+    }
+    val advancedSummary = remember(config) {
+        buildList {
+            config.maxOutputBytes?.let { add("≤ ${ImageMath.formatByteSize(it)}") }
+            if (config.cropAspect != CropAspectRatio.ORIGINAL) add(config.cropAspect.label)
+            if (config.matting.style != MattingStyle.NONE) add(config.matting.style.label)
+            if (config.alphaBackground != AlphaFlattenBackground.NONE) add(config.alphaBackground.label)
+            if (config.namingPattern != BatchNamingPattern.SUFFIX_LITE) add(config.namingPattern.label)
+        }.joinToString(" · ")
+    }
+    DarkroomCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.studio_advanced_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    advancedSummary.ifEmpty { stringResource(R.string.studio_advanced_default) },
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            OpticalAction({ showAdvanced = !showAdvanced }) {
+                Text(stringResource(if (showAdvanced) R.string.action_hide else R.string.action_show))
+            }
+        }
+        if (showAdvanced) {
+            HorizontalDivider()
+            OpticalAction({
+                limitInput = config.maxOutputBytes?.div(1024)?.toString().orEmpty()
+                chooseLimit = true
+            }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(
+                    config.maxOutputBytes?.let {
+                        stringResource(R.string.studio_per_photo_limit, ImageMath.formatByteSize(it))
+                    } ?: stringResource(R.string.studio_set_size_limit)
+                )
+            }
+            Text(stringResource(R.string.studio_aspect_crop), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CropAspectRatio.entries.forEach { aspect ->
                 val aspectLabel = when (aspect) {
@@ -334,11 +376,12 @@ internal fun StudioSettings(
                 }, pattern.label, enabled)
             }
         }
-        OpticalAction({
-            recipeNameInput = ""
-            saveRecipeDialog = true
-        }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(stringResource(R.string.studio_save_recipe_cta))
+            OpticalAction({
+                recipeNameInput = ""
+                saveRecipeDialog = true
+            }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.studio_save_recipe_cta))
+            }
         }
     }
     if (saveRecipeDialog) {
@@ -415,34 +458,21 @@ internal fun StudioSettings(
 }
 
 @Composable
-internal fun StudioHistogramCard(before: Bitmap, after: Bitmap?) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val beforeBins by produceState<List<Float>>(emptyList(), before, expanded) {
-        value = if (expanded) ImageProcessor.computeLuminanceHistogram(before) else emptyList()
+internal fun StudioHistogramPanel(before: Bitmap, after: Bitmap?) {
+    val beforeBins by produceState<List<Float>>(emptyList(), before) {
+        value = ImageProcessor.computeLuminanceHistogram(before)
     }
-    val afterBins by produceState<List<Float>>(emptyList(), after, expanded) {
-        value = if (expanded && after != null) ImageProcessor.computeLuminanceHistogram(after) else emptyList()
+    val afterBins by produceState<List<Float>>(emptyList(), after) {
+        value = if (after != null) ImageProcessor.computeLuminanceHistogram(after) else emptyList()
     }
     val optical = LocalDarkroomColors.current
     val baseBarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     DarkroomCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.studio_histogram_title), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(if (expanded) R.string.studio_histogram_expanded else R.string.studio_histogram_collapsed),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            OpticalAction({ expanded = !expanded }) {
-                Text(stringResource(if (expanded) R.string.action_hide else R.string.action_show))
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.studio_histogram_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.studio_histogram_expanded), style = MaterialTheme.typography.bodySmall)
         }
-        if (expanded && beforeBins.isNotEmpty()) {
+        if (beforeBins.isNotEmpty()) {
             Canvas(
                 Modifier.fillMaxWidth().height(72.dp)
                     .background(MaterialTheme.colorScheme.surface, OpticalCut)

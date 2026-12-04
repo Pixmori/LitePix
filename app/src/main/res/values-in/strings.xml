@@ -89,6 +89,10 @@
     <string name="studio_histogram_title">Histogram Luminans</string>
     <string name="studio_histogram_expanded">Asli (abu) vs. Output (kuning)</string>
     <string name="studio_histogram_collapsed">Ketuk untuk melihat distribusi nada</string>
+    <string name="studio_advanced_title">Opsi Lanjutan</string>
+    <string name="studio_advanced_default">Bawaan</string>
+    <string name="studio_histogram_cd">Tampilkan histogram luminans</string>
+    <string name="studio_privacy_cd">Periksa dan sensor di Brankas Privasi</string>
     <string name="studio_export_results">Hasil ekspor</string>
     <string name="studio_ready_count">%1$d dari %2$d foto siap</string>
     <string name="studio_over_limit">Melebihi batas · %1$s</string>

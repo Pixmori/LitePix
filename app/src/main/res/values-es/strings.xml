@@ -91,6 +91,10 @@
     <string name="studio_histogram_title">Histograma de luminancia</string>
     <string name="studio_histogram_expanded">Base (gris) vs. Salida (ámbar)</string>
     <string name="studio_histogram_collapsed">Toca para ver la distribución tonal</string>
+    <string name="studio_advanced_title">Opciones avanzadas</string>
+    <string name="studio_advanced_default">Predeterminado</string>
+    <string name="studio_histogram_cd">Mostrar histograma de luminancia</string>
+    <string name="studio_privacy_cd">Revisar y censurar en Bóveda</string>
     <string name="studio_export_results">Resultados de exportación</string>
     <string name="studio_ready_count">%1$d de %2$d fotos listas</string>
     <string name="studio_over_limit">Excede límite · %1$s</string>

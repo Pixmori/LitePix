@@ -25,8 +25,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -143,6 +148,7 @@ internal fun StudioContent(
     val activePhoto = state.activePhoto?.photo
     val preparedOutput = activePhoto?.let { state.prepared[it.uriString]?.outcome }
     var compressedPreview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var showHistogram by rememberSaveable { mutableStateOf(false) }
     val multiple = state.photos.size > 1
     val hasLimit = state.config.maxOutputBytes != null
     val needsSizeCheck = hasLimit && state.photos.any { it.photo.uriString !in state.prepared }
@@ -195,7 +201,7 @@ internal fun StudioContent(
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().height(if (activePhoto == null) 275.dp else 260.dp),
+                    modifier = Modifier.fillMaxWidth().height(260.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val preview = state.preview ?: state.activePhoto?.thumbnail
@@ -222,19 +228,51 @@ internal fun StudioContent(
                 StudioFilmstrip(state.photos, state.activeIndex, !state.busy, onSelect)
             }
             val selectedExport = activePhoto?.let { state.exports[it.uriString] }
-            activePhoto?.let { photo ->
-                Text(photo.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                StudioReadout(photo, state.config, preparedOutput?.outputBytes)
-                state.preview?.let { StudioHistogramCard(before = it, after = compressedPreview) }
-                OpticalAction(
-                    onClick = { onOpenInPrivacy(photo.uriString) },
-                    enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            if (activePhoto == null) {
+                StudioPresetStrip(state.config, !state.busy, onConfig)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(stringResource(R.string.studio_inspect_in_vault))
+                    Text(
+                        activePhoto.displayName,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    IconButton(
+                        onClick = { showHistogram = !showHistogram },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.BarChart,
+                            contentDescription = stringResource(R.string.studio_histogram_cd),
+                            tint = if (showHistogram) LocalDarkroomColors.current.accentInk
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { onOpenInPrivacy(activePhoto.uriString) },
+                        enabled = !state.busy,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Shield,
+                            contentDescription = stringResource(R.string.studio_privacy_cd),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                StudioReadout(activePhoto, state.config, preparedOutput?.outputBytes)
+                if (showHistogram) {
+                    state.preview?.let { StudioHistogramPanel(before = it, after = compressedPreview) }
+                }
+                StudioSettings(state.config, !state.busy, onConfig, onSaveRecipe, state.preview)
             }
-            StudioSettings(state.config, !state.busy, onConfig, onSaveRecipe, state.preview)
             if (state.prepared.isNotEmpty() && !state.busy) {
                 val ready = state.prepared.values.count { it.outcome != null }
                 OpticalAction(onResults, modifier = Modifier.fillMaxWidth()) {

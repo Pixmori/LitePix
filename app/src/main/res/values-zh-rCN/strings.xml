@@ -89,6 +89,10 @@
     <string name="studio_histogram_title">亮度直方图</string>
     <string name="studio_histogram_expanded">原图（灰）对比 输出（琥珀）</string>
     <string name="studio_histogram_collapsed">点击查看明暗分布对比</string>
+    <string name="studio_advanced_title">暗房进阶选项</string>
+    <string name="studio_advanced_default">默认</string>
+    <string name="studio_histogram_cd">展开或收起亮度直方图</string>
+    <string name="studio_privacy_cd">转入隐私保险箱检查与打码</string>
     <string name="studio_export_results">导出测算结果</string>
     <string name="studio_ready_count">已就绪 %1$d / %2$d 张</string>
     <string name="studio_over_limit">超出上限 · %1$s</string>
