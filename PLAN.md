@@ -1,7 +1,7 @@
 # LitePix Development Plan
 
 **Repository:** `https://github.com/Pixmori/LitePix`  
-**Package:** `com.example.litepix`  
+**Package:** `com.pixmori.litepix.app`\
 **Target Platform:** Android (`minSdk = 28`, `compileSdk = 36`, `targetSdk = 36`)
 **Visual System:** Obsidian Darkroom × Swiss Minimalism (`design-system/litepix/MASTER.md` & `design-system/litepix/prototype.html`)
 
@@ -20,6 +20,9 @@
 The Compose app has Studio, Privacy Vault, and Lab destinations based on the browser prototype. Studio uses real selected photos, Privacy Vault uses the photo's available metadata, and Lab reads the locally saved export history.
 
 ### Completed
+- [x] **Launch screen:** Use the LitePix viewfinder on a black background through the Android 12+ system splash screen and the Android 9–11 starting window.
+- [x] **Workflow audit fixes:** Verify GPS removal from granular JPEG exports, bound Studio export decode memory, label Lab's cumulative output size reduction, and disable recipe application during Studio processing.
+- [x] **Android App Identity:** Use `com.pixmori.litepix.app` for the application ID, namespace, and Kotlin source and test packages. FileProvider derives its authority from the application ID.
 - [x] **Launcher Icon:** Obsidian adaptive icon with an amber viewfinder, shared by the standard and round launcher entries.
 - [x] **Project & SDK Configuration:** `app/build.gradle.kts` & `gradle/libs.versions.toml` configured with Kotlin `2.3.20`, Compose BOM `2026.03.01`, Material 3, Navigation 3, `androidx.exifinterface:1.4.0`, `material-icons-extended`, and `kotlinx-serialization-json:1.8.0`.
 - [x] **Version-limited Storage Permission & FileProvider:** `app/src/main/AndroidManifest.xml` + `app/src/main/res/xml/file_paths.xml`.
@@ -84,7 +87,13 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
   - Unit tests for `ImageModels` math (`inSampleSize`, target dimensions, size estimation), `RecordsStore` serialization/totals, and `LitePixViewModel` state transitions.
   - Run `.\gradlew.bat --no-daemon --console=plain testDebugUnitTest assembleDebug` cleanly with 0 failures.
 - [ ] **4.2 Release Hardening:**
+  - [x] Configure local Release signing with a PKCS12 keystore and separate password properties in the Git-ignored project `signing/` directory.
   - Enable `isMinifyEnabled = true` and `isShrinkResources = true` for `release` build in `app/build.gradle.kts`, verify `.\gradlew.bat bundleRelease` builds `.aab` cleanly.
   - Confirm merged `AndroidManifest.xml` has zero unintended permissions.
   - Review the current Compose dependency's `libandroidx.graphics.path.so` and AndroidX Core's app-scoped dynamic receiver permission against the release constraints.
   - Prepare store listing assets (512×512 icon, 1024×500 feature graphic, dark/light screenshots) and static Privacy Policy HTML.
+  - [x] Add Lab settings with theme selection, version, offline Privacy Policy, and the LitePix MIT license.
+  - [x] Refine the Lab settings and recipe actions, and bundle Instrument Sans as the interface font.
+  - [x] Keep Settings in the Lab header and place Clear Log next to Recent Exports.
+  - [x] Use outline-only secondary controls and choices in Studio and Privacy Vault, with amber reserved for primary actions and active choices.
+  - Publish the policy at a public URL with a privacy contact and complete the Play Console Data safety form. Resolve Android Auto Backup handling of export history before finalizing those disclosures.

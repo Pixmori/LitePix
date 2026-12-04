@@ -1,14 +1,24 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseSigningDir = rootProject.file("signing")
+val releaseSigningFile = releaseSigningDir.resolve("release.properties")
+val releaseSigning = Properties().apply {
+  if (releaseSigningFile.isFile) {
+    releaseSigningFile.inputStream().use { load(it) }
+  }
+}
+
 android {
-  namespace = "com.example.litepix"
+  namespace = "com.pixmori.litepix.app"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.example.litepix"
+    applicationId = "com.pixmori.litepix.app"
     minSdk = 28
     targetSdk = 36
     versionCode = 1
@@ -16,8 +26,18 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  val releaseSigningConfig = releaseSigning.getProperty("storePassword")?.let { password ->
+    signingConfigs.create("release") {
+      storeFile = releaseSigningDir.resolve("release.p12")
+      storeType = "PKCS12"
+      storePassword = password
+      keyAlias = "litepix-release"
+      keyPassword = password
+    }
+  }
   buildTypes {
     release {
+      signingConfig = releaseSigningConfig
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }

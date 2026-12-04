@@ -40,6 +40,7 @@
 
 ### Typography
 
+- **Android:** Instrument Sans across interface text. File sizes, dimensions, and EXIF readouts use the platform monospace font.
 - **Heading Font:** Archivo
 - **Body Font:** Space Grotesk
 - **Mood:** minimal, portfolio, designer, creative, clean, artistic

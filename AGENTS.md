@@ -1,6 +1,6 @@
 # AGENTS.md — LitePix Engineering & Verification Protocol
 
-This repository houses **LitePix**, an offline-first Android image compression and EXIF privacy tool (`com.example.litepix`). Any coding agent or contributor working in this codebase MUST follow the rules below.
+This repository houses **LitePix**, an offline-first Android image compression and EXIF privacy tool (`com.pixmori.litepix.app`). Any coding agent or contributor working in this codebase MUST follow the rules below.
 
 ---
 
@@ -12,7 +12,7 @@ This repository houses **LitePix**, an offline-first Android image compression a
    - Read `PLAN.md` and `design-system/litepix/MASTER.md` in full to understand current milestones, architecture decisions, and visual tokens.
 2. **Audit Actual Codebase & Feature Completion Status (Never Trust Memory or Plans Alone):**
    - Inspect `git status` and `git log -10 --oneline` to verify recent changes and uncommitted work.
-   - Directly inspect the actual Kotlin files under `app/src/main/kotlin/com/example/litepix/`, `app/src/main/AndroidManifest.xml`, and `app/build.gradle.kts`.
+   - Directly inspect the actual Kotlin files under `app/src/main/kotlin/com/pixmori/litepix/app/`, `app/src/main/AndroidManifest.xml`, and `app/build.gradle.kts`.
    - Explicitly distinguish between **implemented production code**, **template/stub files**, and **design prototypes** (`design-system/litepix/prototype.html` is a browser mockup, not Android code).
    - If `PLAN.md` checkboxes are out of sync with the real files on disk, reconcile `PLAN.md` first before starting new implementation work.
 3. **Verify Baseline Build Health:**
