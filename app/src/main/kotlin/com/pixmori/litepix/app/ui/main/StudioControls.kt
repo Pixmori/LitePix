@@ -351,6 +351,22 @@ internal fun StudioSettings(
                 }, enabled = enabled)
                 Text(stringResource(R.string.studio_show_date_in_frame))
             }
+            OutlinedTextField(
+                value = config.matting.customSignature,
+                onValueChange = {
+                    onChange(
+                        config.copy(
+                            matting = config.matting.copy(customSignature = it.take(40)),
+                            activePreset = null
+                        )
+                    )
+                },
+                enabled = enabled,
+                label = { Text(stringResource(R.string.studio_frame_caption_label)) },
+                placeholder = { Text(stringResource(R.string.studio_frame_caption_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         Text(stringResource(R.string.studio_alpha_background), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

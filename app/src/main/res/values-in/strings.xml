@@ -93,6 +93,9 @@
     <string name="studio_advanced_default">Bawaan</string>
     <string name="studio_histogram_cd">Tampilkan histogram luminans</string>
     <string name="studio_privacy_cd">Periksa dan sensor di Brankas Privasi</string>
+    <string name="studio_remove_photo_cd">Hapus %1$s dari antrean</string>
+    <string name="studio_frame_caption_label">Teks bingkai (opsional)</string>
+    <string name="studio_frame_caption_hint">Default menggunakan model kamera</string>
     <string name="studio_export_results">Hasil ekspor</string>
     <string name="studio_ready_count">%1$d dari %2$d foto siap</string>
     <string name="studio_over_limit">Melebihi batas · %1$s</string>

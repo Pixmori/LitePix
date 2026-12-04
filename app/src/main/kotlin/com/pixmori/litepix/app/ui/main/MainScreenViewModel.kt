@@ -70,6 +70,55 @@ class MainScreenViewModel : ViewModel() {
         }
     }
 
+    fun removePhoto(context: Context, index: Int) {
+        val previous = state.value
+        if (previous.busy || index !in previous.photos.indices) return
+        val removed = previous.photos[index]
+        val remaining = previous.photos.toMutableList().apply { removeAt(index) }
+        if (remaining.isEmpty()) {
+            clearQueue(context)
+            return
+        }
+        val removedKey = removed.photo.uriString
+        previous.prepared[removedKey]?.outcome?.outputUri?.let { uri ->
+            if (uri !in sharedUris) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                }
+            }
+            sharedUris.remove(uri)
+        }
+        val nextIndex = when {
+            index < previous.activeIndex -> previous.activeIndex - 1
+            previous.activeIndex >= remaining.size -> remaining.lastIndex
+            else -> previous.activeIndex
+        }
+        val activeChanged = index == previous.activeIndex
+        val updated = previous.copy(
+            photos = remaining,
+            activeIndex = nextIndex,
+            preview = if (activeChanged) null else previous.preview,
+            busy = activeChanged,
+            exports = previous.exports - removedKey,
+            prepared = previous.prepared - removedKey,
+            error = null
+        )
+        state.value = updated
+        if (activeChanged) {
+            val nextPhoto = remaining[nextIndex].photo
+            viewModelScope.launch {
+                val preview = imageOperation {
+                    ImageProcessor.loadOrientedPreview(context, Uri.parse(nextPhoto.uriString))
+                }
+                state.value = state.value.copy(
+                    preview = preview,
+                    busy = false,
+                    error = if (preview == null) R.string.photo_open_failed else null
+                )
+            }
+        }
+    }
+
     fun showPhoto(context: Context, index: Int) {
         val previous = state.value
         if (previous.busy || index == previous.activeIndex) return

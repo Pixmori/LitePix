@@ -108,7 +108,8 @@ enum class MattingStyle(val label: String, val backgroundArgb: Int?, val primary
 
 data class MattingConfig(
     val style: MattingStyle = MattingStyle.NONE,
-    val showDate: Boolean = false
+    val showDate: Boolean = false,
+    val customSignature: String = ""
 )
 
 data class RedactionBox(

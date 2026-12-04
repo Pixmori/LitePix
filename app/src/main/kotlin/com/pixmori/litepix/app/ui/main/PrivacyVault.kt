@@ -50,7 +50,9 @@ import com.pixmori.litepix.app.data.RedactionStyle
 import com.pixmori.litepix.app.data.ScrubSelection
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -182,11 +184,6 @@ internal fun PrivacyVault(
                         redactions.clear()
                         status = null
                     }, enabled = !busy) { Text(stringResource(R.string.action_clear)) }
-                    OpticalAction({
-                        gps = true; device = true; time = true; keepProfile = true
-                        redactions.clear()
-                        status = null
-                    }, enabled = !busy) { Text(stringResource(R.string.action_reset)) }
                     OpticalAction({
                         picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                     }, enabled = !busy) { Text(stringResource(R.string.privacy_change_photo)) }
@@ -399,6 +396,15 @@ private fun RedactionViewfinder(
     val optical = LocalDarkroomColors.current
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragCurrent by remember { mutableStateOf<Offset?>(null) }
+    val displayBitmap by produceState(bitmap, bitmap, redactions.toList()) {
+        value = if (redactions.isEmpty()) {
+            bitmap
+        } else {
+            withContext(Dispatchers.Default) {
+                ImageProcessor.applyRedactions(bitmap, redactions.toList())
+            }
+        }
+    }
     Surface(
         shape = OpticalCut,
         border = BorderStroke(1.dp, optical.hairlineStrong),
@@ -417,7 +423,7 @@ private fun RedactionViewfinder(
 
             Box(Modifier.size(boxW, boxH)) {
                 Image(
-                    bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                    bitmap = remember(displayBitmap) { displayBitmap.asImageBitmap() },
                     contentDescription = stringResource(R.string.privacy_redaction_preview_cd),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.FillBounds
@@ -469,7 +475,16 @@ private fun RedactionViewfinder(
                         ).normalized()
                     } else null
 
-                    (redactions + listOfNotNull(activePreview)).forEach { box ->
+                    redactions.forEach { box ->
+                        if (box.style == RedactionStyle.MOSAIC) {
+                            val l = box.left * size.width
+                            val t = box.top * size.height
+                            val w = (box.right - box.left) * size.width
+                            val h = (box.bottom - box.top) * size.height
+                            drawRect(optical.amber.copy(alpha = 0.6f), Offset(l, t), Size(w, h), style = Stroke(1.dp.toPx()))
+                        }
+                    }
+                    activePreview?.let { box ->
                         val l = box.left * size.width
                         val t = box.top * size.height
                         val w = (box.right - box.left) * size.width

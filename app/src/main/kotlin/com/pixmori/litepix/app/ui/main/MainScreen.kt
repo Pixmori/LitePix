@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,6 +111,7 @@ fun MainScreen(
         onConfig = { viewModel.setConfig(context, it) },
         onSaveRecipe = { name -> onSaveRecipe(name, state.config) },
         onOpenInPrivacy = onOpenInPrivacy,
+        onRemove = { viewModel.removePhoto(context, it) },
         onShare = { review(state.photos.any { it.photo.uriString !in state.prepared }) },
         onClear = { viewModel.clearQueue(context) },
         onCheckSizes = { review(true) },
@@ -140,6 +142,7 @@ internal fun StudioContent(
     onConfig: (CompressionConfig) -> Unit = {},
     onSaveRecipe: (String) -> Unit = {},
     onOpenInPrivacy: (String) -> Unit = {},
+    onRemove: (Int) -> Unit = {},
     onShare: () -> Unit = {},
     onClear: () -> Unit = {},
     onCheckSizes: () -> Unit = {},
@@ -225,7 +228,7 @@ internal fun StudioContent(
                 }
             }
             if (state.photos.size > 1) {
-                StudioFilmstrip(state.photos, state.activeIndex, !state.busy, onSelect)
+                StudioFilmstrip(state.photos, state.activeIndex, !state.busy, onSelect, onRemove)
             }
             val selectedExport = activePhoto?.let { state.exports[it.uriString] }
             if (activePhoto == null) {
@@ -398,7 +401,8 @@ private fun StudioFilmstrip(
     photos: List<StudioPhoto>,
     activeIndex: Int,
     enabled: Boolean,
-    onSelect: (Int) -> Unit
+    onSelect: (Int) -> Unit,
+    onRemove: (Int) -> Unit
 ) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(photos, key = { _, item -> item.photo.uriString }) { index, item ->
@@ -407,11 +411,11 @@ private fun StudioFilmstrip(
                 selected = selected,
                 onClick = { onSelect(index) },
                 enabled = enabled,
-                modifier = Modifier.width(118.dp).height(56.dp),
+                modifier = Modifier.width(152.dp).height(56.dp),
                 shape = OpticalCut,
                 border = if (selected) BorderStroke(2.dp, LocalDarkroomColors.current.amber) else null
             ) {
-                Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.padding(start = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     androidx.compose.foundation.Image(
                         bitmap = remember(item.thumbnail) { item.thumbnail.asImageBitmap() },
@@ -419,11 +423,23 @@ private fun StudioFilmstrip(
                         modifier = Modifier.size(40.dp),
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop
                     )
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(item.photo.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall)
                         Text(ImageMath.formatByteSize(item.photo.sizeBytes), fontFamily = FontFamily.Monospace,
                             style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(
+                        onClick = { onRemove(index) },
+                        enabled = enabled,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.studio_remove_photo_cd, item.photo.displayName),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

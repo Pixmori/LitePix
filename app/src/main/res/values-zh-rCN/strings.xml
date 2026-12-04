@@ -93,6 +93,9 @@
     <string name="studio_advanced_default">默认</string>
     <string name="studio_histogram_cd">展开或收起亮度直方图</string>
     <string name="studio_privacy_cd">转入隐私保险箱检查与打码</string>
+    <string name="studio_remove_photo_cd">从队列移除 %1$s</string>
+    <string name="studio_frame_caption_label">边框签名（可选）</string>
+    <string name="studio_frame_caption_hint">留空时默认显示相机型号</string>
     <string name="studio_export_results">导出测算结果</string>
     <string name="studio_ready_count">已就绪 %1$d / %2$d 张</string>
     <string name="studio_over_limit">超出上限 · %1$s</string>

@@ -380,7 +380,9 @@ object ImageProcessor {
         canvas.drawColor(bgColor)
         canvas.drawBitmap(source, sidePad.toFloat(), sidePad.toFloat(), null)
 
-        val primaryText = exifReport.deviceSummary ?: "LITEPIX DARKROOM"
+        val primaryText = matting.customSignature.trim().ifEmpty {
+            exifReport.deviceSummary ?: "LITEPIX DARKROOM"
+        }
         val secondaryParts = buildList {
             exifReport.exposureSummary?.let(::add)
             if (matting.showDate) exifReport.captureTimestamp?.take(10)?.let(::add)
@@ -407,7 +409,7 @@ object ImageProcessor {
         return framed
     }
 
-    private fun applyRedactions(source: Bitmap, redactions: List<RedactionBox>): Bitmap {
+    internal fun applyRedactions(source: Bitmap, redactions: List<RedactionBox>): Bitmap {
         if (redactions.isEmpty()) return source
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)

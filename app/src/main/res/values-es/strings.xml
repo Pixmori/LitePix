@@ -95,6 +95,9 @@
     <string name="studio_advanced_default">Predeterminado</string>
     <string name="studio_histogram_cd">Mostrar histograma de luminancia</string>
     <string name="studio_privacy_cd">Revisar y censurar en Bóveda</string>
+    <string name="studio_remove_photo_cd">Quitar %1$s de la cola</string>
+    <string name="studio_frame_caption_label">Texto del marco (opcional)</string>
+    <string name="studio_frame_caption_hint">Por defecto usa el modelo de cámara</string>
     <string name="studio_export_results">Resultados de exportación</string>
     <string name="studio_ready_count">%1$d de %2$d fotos listas</string>
     <string name="studio_over_limit">Excede límite · %1$s</string>
