@@ -311,9 +311,7 @@ internal fun StudioSettings(
                     else -> aspect.label
                 }
                 OpticalChoice(config.cropAspect == aspect, {
-                    val nextRect = if (aspect == CropAspectRatio.ORIGINAL) null
-                    else previewBitmap?.let { ImageMath.calculateCenteredCropRect(it.width, it.height, aspect.ratio) }
-                    onChange(config.copy(cropAspect = aspect, customCropRect = nextRect, activePreset = null))
+                    onChange(config.copy(cropAspect = aspect, customCropRect = null, activePreset = null))
                 }, aspectLabel, enabled)
             }
         }
@@ -432,8 +430,7 @@ internal fun StudioSettings(
         CropAdjustDialog(
             bitmap = previewBitmap,
             aspect = config.cropAspect,
-            initialRect = config.customCropRect
-                ?: ImageMath.calculateCenteredCropRect(previewBitmap.width, previewBitmap.height, config.cropAspect.ratio),
+            initialRect = ImageMath.calculateCropRect(previewBitmap.width, previewBitmap.height, config),
             onDismiss = { showCropDialog = false },
             onApply = { rect ->
                 onChange(config.copy(customCropRect = rect, activePreset = null))
@@ -573,7 +570,7 @@ private fun CropAdjustDialog(
     onDismiss: () -> Unit,
     onApply: (NormalizedCropRect) -> Unit
 ) {
-    var rect by remember { mutableStateOf(initialRect.normalized()) }
+    var rect by remember { mutableStateOf(initialRect) }
     var freeStart by remember { mutableStateOf<Offset?>(null) }
     val optical = LocalDarkroomColors.current
     AlertDialog(

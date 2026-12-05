@@ -150,6 +150,39 @@ class ImageModelsTest {
     }
 
     @Test
+    fun squareCropKeepsItsRatioAcrossLandscapeAndPortraitPhotos() {
+        val config = CompressionConfig(
+            cropAspect = CropAspectRatio.SQUARE,
+            customCropRect = NormalizedCropRect(0.25f, 0f, 1f, 1f)
+        )
+        val landscape = ImageMath.calculateCropRect(4000, 3000, config)
+        assertEquals(config.customCropRect, landscape)
+
+        val portrait = ImageMath.calculateCropRect(3000, 4000, config)
+        assertEquals(3000f, (portrait.right - portrait.left) * 3000, 0.001f)
+        assertEquals(3000f, (portrait.bottom - portrait.top) * 4000, 0.001f)
+    }
+
+    @Test
+    fun mosaicDensityIsTheSameForPreviewAndFullSizeExport() {
+        assertEquals(5, ImageMath.mosaicCellCount(0.1f, 108))
+        assertEquals(5, ImageMath.mosaicCellCount(0.1f, 410))
+        assertEquals(1, ImageMath.mosaicCellCount(0.015f, 1))
+    }
+
+    @Test
+    fun pickerDisplayNameReplacesSyntheticIdsButKeepsRealNames() {
+        val uri = "content://media/picker/0/local/media/1000001387"
+        val name = ImageMath.pickerDisplayName("1000001387.jpg", "1000001387", 1_800_000_000_000L, uri)
+        assertTrue(Regex("Photo_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}\\.jpg").matches(name))
+        assertEquals(name, ImageMath.pickerDisplayName("1000001387.jpg", "1000001387", 1_800_000_000_000L, uri))
+        assertTrue(Regex("Photo_[0-9a-f]{8}\\.png").matches(
+            ImageMath.pickerDisplayName("1000001387.png", "1000001387", null, uri)
+        ))
+        assertEquals("holiday.jpg", ImageMath.pickerDisplayName("holiday.jpg", "1000001387", null, uri))
+    }
+
+    @Test
     fun computeLuminanceBins_normalizesPeakToOne() {
         val black = 0xFF000000.toInt()
         val white = 0xFFFFFFFF.toInt()

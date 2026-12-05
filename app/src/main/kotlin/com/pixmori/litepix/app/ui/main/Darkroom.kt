@@ -42,6 +42,7 @@ import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.*
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -94,13 +95,16 @@ fun Darkroom(
     var privacyHandoffUri by remember { mutableStateOf<String?>(null) }
     var privacyHandoffVersion by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(incomingVersion) {
-        if (incomingUris.isNotEmpty() && !studio.uiState.value.busy) {
-            settingsPage = null
-            tab = DarkroomTab.Studio
-            studio.selectPhotos(context.applicationContext, incomingUris, append = false)
-            onConsumeIncoming()
+    LaunchedEffect(incomingVersion, privacyBusy) {
+        if (incomingUris.isEmpty() || privacyBusy) return@LaunchedEffect
+        while (studio.uiState.value.busy) {
+            studio.uiState.first { !it.busy }
         }
+        if (privacyBusy) return@LaunchedEffect
+        settingsPage = null
+        tab = DarkroomTab.Studio
+        studio.selectPhotos(context.applicationContext, incomingUris, append = false)
+        onConsumeIncoming()
     }
     val dark = when (theme) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()

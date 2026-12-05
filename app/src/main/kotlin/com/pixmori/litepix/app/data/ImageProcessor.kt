@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
@@ -14,6 +16,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +191,17 @@ object ImageProcessor {
             }
         }
 
+        val pickerId = uri.lastPathSegment
+        if (uri.authority == MediaStore.AUTHORITY && uri.pathSegments.firstOrNull() == "picker" &&
+            pickerId != null && displayName.substringBeforeLast('.') == pickerId
+        ) {
+            val dateTaken = runCatching {
+                resolver.query(uri, arrayOf(MediaStore.PickerMediaColumns.DATE_TAKEN), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null }
+            }.getOrNull()
+            displayName = ImageMath.pickerDisplayName(displayName, pickerId, dateTaken, uri.toString())
+        }
+
         if (sizeBytes <= 0L) {
             resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
                 if (afd.length > 0L) sizeBytes = afd.length
@@ -349,13 +364,7 @@ object ImageProcessor {
     }
 
     private fun applyCrop(source: Bitmap, config: CompressionConfig): Bitmap {
-        val rect = config.customCropRect?.normalized()
-            ?: if (config.cropAspect.ratio != null) {
-                ImageMath.calculateCenteredCropRect(source.width, source.height, config.cropAspect.ratio)
-            } else {
-                return source
-            }
-        if (rect.isFullImage()) return source
+        val rect = ImageMath.calculateCropRect(source.width, source.height, config)
         val left = (rect.left * source.width).roundToInt().coerceIn(0, source.width - 1)
         val top = (rect.top * source.height).roundToInt().coerceIn(0, source.height - 1)
         val width = ((rect.right - rect.left) * source.width).roundToInt().coerceIn(1, source.width - left)
@@ -392,20 +401,24 @@ object ImageProcessor {
 
         val titleSize = (bottomPad * 0.25f).coerceIn(11f, 36f)
         val metaSize = (bottomPad * 0.20f).coerceIn(9f, 28f)
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = matting.style.primaryTextArgb
             textSize = titleSize
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = matting.style.secondaryTextArgb
             textSize = metaSize
             typeface = Typeface.MONOSPACE
             textAlign = Paint.Align.RIGHT
         }
         val baselineY = source.height + sidePad + (bottomPad * 0.58f)
-        canvas.drawText(primaryText, sidePad.toFloat(), baselineY, titlePaint)
-        canvas.drawText(secondaryText, (outW - sidePad).toFloat(), baselineY, metaPaint)
+        val meta = TextUtils.ellipsize(secondaryText, metaPaint, source.width / 2f, TextUtils.TruncateAt.END).toString()
+        val gap = if (meta.isEmpty()) 0 else sidePad
+        val titleWidth = (source.width - metaPaint.measureText(meta) - gap).coerceAtLeast(0f)
+        val title = TextUtils.ellipsize(primaryText, titlePaint, titleWidth, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(title, sidePad.toFloat(), baselineY, titlePaint)
+        canvas.drawText(meta, (outW - sidePad).toFloat(), baselineY, metaPaint)
         return framed
     }
 
@@ -413,8 +426,12 @@ object ImageProcessor {
         if (redactions.isEmpty()) return source
         val output = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(output)
-        val blockSize = (maxOf(output.width, output.height) / 48).coerceIn(12, 48)
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val samplePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+        val mosaicPaint = Paint().apply {
+            isFilterBitmap = false
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+        }
         redactions.forEach { raw ->
             val box = raw.normalized()
             val left = (box.left * output.width).roundToInt().coerceIn(0, output.width - 1)
@@ -425,17 +442,15 @@ object ImageProcessor {
             val height = bottom - top
             when (box.style) {
                 RedactionStyle.MOSAIC -> {
-                    val region = Bitmap.createBitmap(output, left, top, width, height)
-                    val sampleW = (width / blockSize).coerceAtLeast(2)
-                    val sampleH = (height / blockSize).coerceAtLeast(2)
-                    val tiny = Bitmap.createScaledBitmap(region, sampleW, sampleH, true)
-                    val mosaic = Bitmap.createScaledBitmap(tiny, width, height, false)
+                    val sampleW = ImageMath.mosaicCellCount(box.right - box.left, width)
+                    val sampleH = ImageMath.mosaicCellCount(box.bottom - box.top, height)
+                    val bounds = Rect(left, top, right, bottom)
+                    val tiny = Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888)
                     try {
-                        canvas.drawBitmap(mosaic, null, Rect(left, top, right, bottom), null)
+                        Canvas(tiny).drawBitmap(output, bounds, Rect(0, 0, sampleW, sampleH), samplePaint)
+                        canvas.drawBitmap(tiny, null, bounds, mosaicPaint)
                     } finally {
-                        region.recycle()
                         tiny.recycle()
-                        mosaic.recycle()
                     }
                 }
                 RedactionStyle.DARKROOM_BAR -> {

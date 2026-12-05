@@ -3,6 +3,8 @@ package com.pixmori.litepix.app.ui.main
 import android.graphics.Bitmap
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.pixmori.litepix.app.data.BatchNamingPattern
+import com.pixmori.litepix.app.data.CompressionConfig
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -14,6 +16,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioBatchTest {
+    @Test
+    fun addingAfterRemovalKeepsPreparedBatchNamesUnique() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val shared = File(context.cacheDir, "shared").apply { mkdirs() }
+        val files = List(4) { File.createTempFile("studio-names-", ".jpg", shared) }
+        val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
+        val viewModel = MainScreenViewModel()
+        try {
+            val bitmap = Bitmap.createBitmap(80, 60, Bitmap.Config.ARGB_8888)
+            try {
+                files.forEach { file ->
+                    file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            withContext(Dispatchers.Main) {
+                viewModel.setConfig(context, CompressionConfig(namingPattern = BatchNamingPattern.LITEPIX_DATE_INDEX))
+                viewModel.selectPhotos(context, uris.take(3))
+            }
+            withTimeout(15_000) { viewModel.uiState.first { !it.busy } }
+            withContext(Dispatchers.Main) { viewModel.preparePhotos(context) }
+            val initial = withTimeout(15_000) { viewModel.uiState.first { !it.busy } }
+
+            withContext(Dispatchers.Main) { viewModel.removePhoto(context, 0) }
+            withTimeout(15_000) { viewModel.uiState.first { !it.busy } }
+            withContext(Dispatchers.Main) { viewModel.selectPhotos(context, uris.takeLast(1), append = true) }
+            withTimeout(15_000) { viewModel.uiState.first { !it.busy } }
+            withContext(Dispatchers.Main) { viewModel.preparePhotos(context) }
+            val updated = withTimeout(15_000) { viewModel.uiState.first { !it.busy } }
+
+            val names = updated.prepared.values.map { checkNotNull(it.outcome).outputFileName }
+            assertEquals(3, names.toSet().size)
+            assertEquals(initial.prepared[uris[2].toString()], updated.prepared[uris[2].toString()])
+            assertTrue(names.last().substringBeforeLast('.').endsWith("_04"))
+        } finally {
+            withContext(Dispatchers.Main) { viewModel.clearQueue(context) }
+            files.forEach { it.delete() }
+        }
+    }
+
     @Test
     fun retrySavesOnlyThePhotoThatFailed() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

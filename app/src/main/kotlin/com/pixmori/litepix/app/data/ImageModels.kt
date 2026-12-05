@@ -112,6 +112,7 @@ data class MattingConfig(
     val customSignature: String = ""
 )
 
+@Serializable
 data class RedactionBox(
     val left: Float,
     val top: Float,
@@ -376,21 +377,57 @@ object ImageMath {
         return "$stem.${format.extension}"
     }
 
+    internal fun pickerDisplayName(
+        displayName: String,
+        pickerId: String,
+        dateTakenMillis: Long?,
+        sourceKey: String
+    ): String {
+        // Photo Picker can expose a synthetic name formed from its media ID and extension.
+        if (displayName.substringBeforeLast('.') != pickerId) return displayName
+
+        val date = dateTakenMillis?.takeIf { it > 0 }?.let {
+            SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(it))
+        }
+        val suffix = sourceKey.hashCode().toUInt().toString(16).padStart(8, '0')
+        val stem = listOfNotNull("Photo", date, suffix).joinToString("_")
+        return "$stem.${displayName.substringAfterLast('.', "jpg")}"
+    }
+
+    fun calculateCropRect(srcWidth: Int, srcHeight: Int, config: CompressionConfig): NormalizedCropRect {
+        val adjustment = config.customCropRect
+        val ratio = config.cropAspect.ratio
+            ?: return if (config.cropAspect == CropAspectRatio.FREE) {
+                adjustment?.normalized() ?: NormalizedCropRect()
+            } else NormalizedCropRect()
+        val centered = calculateCenteredCropRect(srcWidth, srcHeight, ratio)
+        if (adjustment == null) return centered
+
+        val width = centered.right - centered.left
+        val height = centered.bottom - centered.top
+        val left = ((adjustment.left + adjustment.right - width) / 2f).coerceIn(0f, 1f - width)
+        val top = ((adjustment.top + adjustment.bottom - height) / 2f).coerceIn(0f, 1f - height)
+        return NormalizedCropRect(left, top, left + width, top + height)
+    }
+
     fun calculateCenteredCropRect(srcWidth: Int, srcHeight: Int, targetRatio: Float?): NormalizedCropRect {
         if (srcWidth <= 0 || srcHeight <= 0 || targetRatio == null || targetRatio <= 0f) {
             return NormalizedCropRect()
         }
         val srcRatio = srcWidth.toFloat() / srcHeight.toFloat()
         return if (srcRatio > targetRatio) {
-            val cropW = (targetRatio / srcRatio).coerceIn(0.05f, 1f)
+            val cropW = targetRatio / srcRatio
             val margin = (1f - cropW) / 2f
             NormalizedCropRect(left = margin, top = 0f, right = 1f - margin, bottom = 1f)
         } else {
-            val cropH = (srcRatio / targetRatio).coerceIn(0.05f, 1f)
+            val cropH = srcRatio / targetRatio
             val margin = (1f - cropH) / 2f
             NormalizedCropRect(left = 0f, top = margin, right = 1f, bottom = 1f - margin)
         }
     }
+
+    // Use image-relative cells so preview and export obscure the same amount of detail.
+    fun mosaicCellCount(span: Float, pixels: Int): Int = (span * 48).roundToInt().coerceIn(1, pixels)
 
     fun computeLuminanceBins(argbPixels: IntArray, binCount: Int = 48): List<Float> {
         if (argbPixels.isEmpty() || binCount <= 0) return emptyList()

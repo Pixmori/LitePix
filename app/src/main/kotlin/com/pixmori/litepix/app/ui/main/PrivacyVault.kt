@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+private val RedactionsSaver = Saver<List<RedactionBox>, String>(
+    save = { Json.encodeToString(it) },
+    restore = { Json.decodeFromString(it) }
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,13 +80,13 @@ internal fun PrivacyVault(
     var busy by remember { mutableStateOf(false) }
     var status by rememberSaveable { mutableStateOf<String?>(null) }
     var redactionStyle by rememberSaveable { mutableStateOf(RedactionStyle.MOSAIC) }
-    val redactions = remember { mutableStateListOf<RedactionBox>() }
+    var redactions by rememberSaveable(stateSaver = RedactionsSaver) { mutableStateOf(emptyList()) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(handoffVersion) {
         if (handoffUri != null && !busy) {
             uri = handoffUri
             status = null
-            redactions.clear()
+            redactions = emptyList()
             onConsumeHandoff()
         }
     }
@@ -87,26 +94,32 @@ internal fun PrivacyVault(
         picked?.let {
             uri = it.toString()
             status = null
-            redactions.clear()
+            redactions = emptyList()
         }
     }
-    val photo by produceState<QueuedPhoto?>(null, uri) {
-        value = null
-        val selected = uri ?: return@produceState
-        try {
-            value = ImageProcessor.inspectImage(context.applicationContext, Uri.parse(selected))
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (_: Exception) {
-            status = context.getString(R.string.privacy_open_failed)
+    val photo by key(uri) {
+        produceState<QueuedPhoto?>(null) {
+            val selected = uri ?: return@produceState
+            try {
+                value = ImageProcessor.inspectImage(context.applicationContext, Uri.parse(selected))
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                status = context.getString(R.string.privacy_open_failed)
+            }
         }
     }
-    val preview by produceState<Bitmap?>(null, uri) {
-        value = null
-        val selected = uri ?: return@produceState
-        value = runCatching {
-            ImageProcessor.loadOrientedPreview(context.applicationContext, Uri.parse(selected), maxEdge = 1080)
-        }.getOrNull()
+    val preview by key(uri) {
+        produceState<Bitmap?>(null) {
+            val selected = uri ?: return@produceState
+            try {
+                value = ImageProcessor.loadOrientedPreview(context.applicationContext, Uri.parse(selected), maxEdge = 1080)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (_: Exception) {
+                value = null
+            }
+        }
     }
     val jpeg = photo?.let {
         context.contentResolver.getType(Uri.parse(it.uriString)) == "image/jpeg" ||
@@ -116,12 +129,12 @@ internal fun PrivacyVault(
     val canPreserveProfile = jpeg && photo?.exifReport?.hasXmp == false && !hasRedactions
     val granular = canPreserveProfile && keepProfile
     val export: (Boolean) -> Unit = { gallery ->
-        val selected = photo
+        val selected = photo?.takeIf { it.uriString == uri }
         if (!busy && selected != null) {
             busy = true
             onBusy(true)
             status = null
-            val activeRedactions = redactions.toList()
+            val activeRedactions = redactions
             val selection = if (granular) ScrubSelection(gps, device, time, true, activeRedactions)
                 else ScrubSelection(preserveColorProfile = false, redactions = activeRedactions)
             scope.launch {
@@ -181,7 +194,7 @@ internal fun PrivacyVault(
                     OpticalAction({
                         uri = null
                         gps = true; device = true; time = true; keepProfile = true
-                        redactions.clear()
+                        redactions = emptyList()
                         status = null
                     }, enabled = !busy) { Text(stringResource(R.string.action_clear)) }
                     OpticalAction({
@@ -216,7 +229,7 @@ internal fun PrivacyVault(
                             onClick = {
                                 uri = studioActivePhoto.uriString
                                 status = null
-                                redactions.clear()
+                                redactions = emptyList()
                             },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth()
@@ -318,17 +331,17 @@ internal fun PrivacyVault(
                             redactions = redactions,
                             activeStyle = redactionStyle,
                             enabled = !busy,
-                            onAddBox = { redactions.add(it) }
+                            onAddBox = { redactions = redactions + it }
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OpticalAction(
-                            onClick = { if (redactions.isNotEmpty()) redactions.removeAt(redactions.lastIndex) },
+                            onClick = { redactions = redactions.dropLast(1) },
                             enabled = !busy && hasRedactions,
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.action_undo)) }
                         OpticalAction(
-                            onClick = { redactions.clear() },
+                            onClick = { redactions = emptyList() },
                             enabled = !busy && hasRedactions,
                             modifier = Modifier.weight(1f)
                         ) { Text(stringResource(R.string.privacy_clear_marks)) }
@@ -396,12 +409,12 @@ private fun RedactionViewfinder(
     val optical = LocalDarkroomColors.current
     var dragStart by remember { mutableStateOf<Offset?>(null) }
     var dragCurrent by remember { mutableStateOf<Offset?>(null) }
-    val displayBitmap by produceState(bitmap, bitmap, redactions.toList()) {
+    val displayBitmap by produceState(bitmap, bitmap, redactions) {
         value = if (redactions.isEmpty()) {
             bitmap
         } else {
             withContext(Dispatchers.Default) {
-                ImageProcessor.applyRedactions(bitmap, redactions.toList())
+                ImageProcessor.applyRedactions(bitmap, redactions)
             }
         }
     }

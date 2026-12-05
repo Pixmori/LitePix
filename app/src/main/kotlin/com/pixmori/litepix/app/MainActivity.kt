@@ -45,19 +45,29 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     if (savedInstanceState == null) {
       dispatchIncomingIntent(intent)
+    } else {
+      incomingUris = savedInstanceState.getStringArrayList("incomingUris").orEmpty().map(Uri::parse)
     }
 
     enableEdgeToEdge()
     setContent {
       LitePixTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+          val version = incomingVersion
           MainNavigation(
             incomingUris = incomingUris,
-            incomingVersion = incomingVersion,
-            onConsumeIncoming = { incomingUris = emptyList() }
+            incomingVersion = version,
+            onConsumeIncoming = { if (incomingVersion == version) incomingUris = emptyList() }
           )
         }
       }
+    }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    if (incomingUris.isNotEmpty()) {
+      outState.putStringArrayList("incomingUris", ArrayList(incomingUris.map(Uri::toString)))
     }
   }
 

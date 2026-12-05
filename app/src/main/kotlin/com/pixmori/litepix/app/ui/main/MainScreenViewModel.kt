@@ -36,11 +36,12 @@ class MainScreenViewModel : ViewModel() {
         }
         state.value = previous.copy(busy = true, error = null)
         viewModelScope.launch {
+            var nextBatchIndex = if (append) previous.nextBatchIndex else 1
             val photos = selection.mapNotNull { uri ->
                 imageOperation {
                     val photo = ImageProcessor.inspectImage(context, uri)
                     val thumbnail = checkNotNull(ImageProcessor.loadOrientedPreview(context, uri, maxEdge = 160))
-                    StudioPhoto(photo, thumbnail)
+                    StudioPhoto(photo, thumbnail, nextBatchIndex++)
                 }
             }
             val first = photos.firstOrNull()
@@ -54,10 +55,11 @@ class MainScreenViewModel : ViewModel() {
                 }
                 discardPrepared(context, previous)
                 MainScreenUiState(photos = photos, preview = preview,
-                    unreadablePhotos = selection.size - photos.size, config = previous.config)
+                    unreadablePhotos = selection.size - photos.size, config = previous.config,
+                    nextBatchIndex = nextBatchIndex)
             } else {
                 previous.copy(photos = existing + photos, unreadablePhotos = selection.size - photos.size,
-                    error = null, failedSaves = 0)
+                    error = null, failedSaves = 0, nextBatchIndex = nextBatchIndex)
             }
         }
     }
@@ -152,12 +154,10 @@ class MainScreenViewModel : ViewModel() {
         state.value = previous.copy(busy = true, progress = ExportProgress(0, pending.size))
         viewModelScope.launch {
             for ((index, item) in pending.withIndex()) {
-                val batchIndex = previous.photos.indexOfFirst { it.photo.uriString == item.photo.uriString }
-                    .let { if (it >= 0) it + 1 else index + 1 }
                 val result = try {
                     PreparedPhoto(
                         ImageProcessor.compressAndExport(
-                            context, item.photo, previous.config, saveToGallery = false, batchIndex = batchIndex
+                            context, item.photo, previous.config, saveToGallery = false, batchIndex = item.batchIndex
                         )
                     )
                 } catch (exception: CancellationException) {
@@ -207,13 +207,11 @@ class MainScreenViewModel : ViewModel() {
         )
         viewModelScope.launch {
             for ((index, item) in pending.withIndex()) {
-                val batchIndex = previous.photos.indexOfFirst { it.photo.uriString == item.photo.uriString }
-                    .let { if (it >= 0) it + 1 else index + 1 }
                 val result = imageOperation {
                     val prepared = previous.prepared[item.photo.uriString]?.outcome
                     if (prepared == null) {
                         ImageProcessor.compressAndExport(
-                            context, item.photo, previous.config, saveToGallery = true, batchIndex = batchIndex
+                            context, item.photo, previous.config, saveToGallery = true, batchIndex = item.batchIndex
                         )
                     } else {
                         ImageProcessor.savePrepared(context, prepared)
@@ -242,7 +240,7 @@ class MainScreenViewModel : ViewModel() {
 
 internal const val MAX_STUDIO_PHOTOS = 20
 
-data class StudioPhoto(val photo: QueuedPhoto, val thumbnail: Bitmap)
+data class StudioPhoto(val photo: QueuedPhoto, val thumbnail: Bitmap, val batchIndex: Int)
 
 data class ExportProgress(val completed: Int, val total: Int)
 
@@ -259,7 +257,8 @@ data class MainScreenUiState(
     val failedSaves: Int = 0,
     val progress: ExportProgress? = null,
     val config: CompressionConfig = CompressionConfig(),
-    val prepared: Map<String, PreparedPhoto> = emptyMap()
+    val prepared: Map<String, PreparedPhoto> = emptyMap(),
+    val nextBatchIndex: Int = 1
 ) {
     val activePhoto: StudioPhoto? get() = photos.getOrNull(activeIndex)
 }

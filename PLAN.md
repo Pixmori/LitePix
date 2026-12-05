@@ -67,6 +67,7 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
   - [x] Custom Compose controls across Studio, Privacy Vault, and Lab with chamfered actions, calibrated sliders, an instrument-grid empty state, and a custom dock.
 - [x] **3.2 `MainScreen.kt` (Studio Tab):**
   - [x] System `PickMultipleVisualMedia` launcher (up to 20 photos), thumbnail filmstrip, oriented preview, and source dimensions and size.
+  - [x] Keep provider-supplied filenames and replace synthetic Photo Picker IDs with readable names for display and export. Verified picker-to-gallery and original-name sharing on Motorola (Android 13).
   - [x] Sequential Balanced WebP export of the selected photo or batch to `Pictures/LitePix`, with progress and retry for unsaved photos.
   - [x] Encoded Before/After preview with drag divider, pixel-scale preview loupe, estimated size and savings, target presets, quality slider, and resolution/format selectors.
   - [x] Per-photo byte limit with 200 KB and 500 KB presets and custom input. Review measured outputs before saving or sharing. JPEG and WebP can lower quality and resize; PNG resizes while retaining its format.
@@ -82,6 +83,7 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 - [ ] **4.1 Automated Tests:**
   - [x] First Studio workflow verified with `testDebugUnitTest assembleDebug assembleDebugAndroidTest` and 2 instrumentation tests on Android 16 (API 36). The system picker-to-gallery flow was also exercised on the emulator.
   - [x] Batch Studio verified with 3 instrumentation tests on Android 16 (API 36), including partial export failure and retry. Two photos were selected in the system picker, previewed in Studio, and saved in a single batch.
+  - [x] Audit fixes verified with 12 host unit tests and 9 instrumentation tests on an Android 9 (API 28) emulator, including redaction state restoration, translucent mosaics, and filename stability after removing and adding photos.
   - Unit tests for `ImageModels` math (`inSampleSize`, target dimensions, size estimation), `RecordsStore` serialization/totals, and `LitePixViewModel` state transitions.
   - Run `.\gradlew.bat --no-daemon --console=plain testDebugUnitTest assembleDebug` cleanly with 0 failures.
 - [ ] **4.2 Release Hardening:**
@@ -105,13 +107,16 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 - [x] **A.1 Share-to-LitePix (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`):** Receive `image/*` shares from external apps in `MainActivity`, pass them into `Darkroom` / `Studio`, and support single-photo handoff to Privacy Vault.
 - [x] **A.2 Custom Darkroom Recipes (`DarkroomRecipe`):** Save current Studio compression settings as named custom recipes, persist via `SharedPreferences` + `kotlinx.serialization`, and apply or delete them from Lab.
 - [x] **A.3 Alpha Flattening & Batch Naming:** Flatten transparent images onto a selectable background (`None`, `Black`, `White`, `Darkroom`) when encoding JPEG/WebP, and support batch output naming patterns (`{name}_lite`, `LitePix_{date}_{index}`, `{name}_compressed`).
+- [x] Keep external shares pending while Studio or Privacy Vault is processing. Assign stable batch ordinals when photos enter the queue so adding photos after removal keeps prepared filenames distinct.
 
 ### Milestone B — Privacy Vault Visual Redaction
 - [x] **B.1 Optical Redaction:** Interactive touch/drag redaction regions in Privacy Vault supporting pixelation mosaic and solid darkroom/amber bars, applied during the single clean export pass.
+- [x] Restore redaction regions with the selected photo after tab changes and activity recreation. Use the same image-relative mosaic grid in preview and export, and replace translucent pixels inside each mosaic region.
 
 ### Milestone C — Studio Crop & EXIF Matting Frame
 - [x] **C.1 Aspect Ratio Crop:** Free, `1:1`, `4:5`, `16:9`, and `9:16` normalized crop rects applied before resizing/encoding.
 - [x] **C.2 Darkroom Matting Frame:** Optional minimalist white/obsidian border displaying camera make/model and exposure telemetry (with optional date/location hiding) before stripping file EXIF.
+- [x] Recalculate fixed-ratio crop sizes for each photo while retaining the adjusted center. Measure and ellipsize frame captions and telemetry within their available widths.
 
 ### Milestone D — Optical Telemetry
 - [x] **D.1 Luminance Histogram:** Collapsible Studio preview histogram comparing original vs. compressed tonal distribution.

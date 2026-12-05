@@ -2,6 +2,7 @@ package com.pixmori.litepix.app.data
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +14,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImageProcessorTest {
+    @Test
+    fun mosaicReplacesTranslucentPixelsWithoutBlendingInTheOriginal() {
+        val source = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888)
+        try {
+            source.eraseColor(Color.argb(64, 255, 0, 0))
+            val masked = ImageProcessor.applyRedactions(source, listOf(RedactionBox(0f, 0f, 1f, 1f)))
+            try {
+                assertEquals(source.getPixel(80, 80), masked.getPixel(80, 80))
+            } finally {
+                masked.recycle()
+            }
+        } finally {
+            source.recycle()
+        }
+    }
+
     @Test
     fun pngTargetUsesMeasuredBytesAndGalleryKeepsThePreparedFile() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
