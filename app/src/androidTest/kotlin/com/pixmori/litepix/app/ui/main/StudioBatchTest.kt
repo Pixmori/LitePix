@@ -1,6 +1,8 @@
 package com.pixmori.litepix.app.ui.main
 
+import android.Manifest
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.pixmori.litepix.app.data.BatchNamingPattern
@@ -13,9 +15,21 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
 class StudioBatchTest {
+
+    @Before
+    fun grantLegacyWritePermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+        }
+    }
     @Test
     fun addingAfterRemovalKeepsPreparedBatchNamesUnique() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -29,7 +29,10 @@ class MainScreenViewModel : ViewModel() {
         val existing = if (append) previous.photos else emptyList()
         val existingUris = existing.map { it.photo.uriString }.toSet()
         val selection = uris.distinct().filterNot { it.toString() in existingUris }
-        if (selection.isEmpty()) return
+        if (selection.isEmpty()) {
+            state.value = previous.copy(error = R.string.studio_already_in_queue)
+            return
+        }
         if (existing.size + selection.size > MAX_STUDIO_PHOTOS) {
             state.value = previous.copy(error = R.string.studio_too_many_photos)
             return

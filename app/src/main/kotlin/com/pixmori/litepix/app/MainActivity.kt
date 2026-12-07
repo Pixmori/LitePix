@@ -17,8 +17,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.lifecycleScope
+import com.pixmori.litepix.app.data.ImageProcessor
 import com.pixmori.litepix.app.data.LanguagePreference
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -45,6 +48,7 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     if (savedInstanceState == null) {
       dispatchIncomingIntent(intent)
+      lifecycleScope.launch { ImageProcessor.cleanupStaleSharedCache(applicationContext) }
     } else {
       incomingUris = savedInstanceState.getStringArrayList("incomingUris").orEmpty().map(Uri::parse)
     }

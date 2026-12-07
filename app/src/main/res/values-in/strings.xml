@@ -188,4 +188,35 @@
     <string name="settings_theme_appearance">Tampilan Tema</string>
     <string name="settings_language">Bahasa</string>
     <string name="language_system">Ikuti Sistem</string>
+
+    <!-- Studio Transform & Enhanced Controls -->
+    <string name="studio_transform">Putar &amp; Balik</string>
+    <string name="studio_rotate_90">Putar 90°</string>
+    <string name="studio_flip_h">Balik H</string>
+    <string name="studio_loupe_pan_hint">Seret gambar untuk geser</string>
+    <string name="studio_crop_free_adjust_hint">Seret sudut untuk ubah ukuran, dalam untuk geser, atau luar untuk gambar ulang.</string>
+
+    <!-- Privacy Vault Batch & Inspector -->
+    <string name="privacy_choose_photos">Pilih foto</string>
+    <string name="privacy_batch_count">%1$d FOTO · %2$d DENGAN GPS</string>
+    <string name="privacy_batch_saved">%1$d dari %2$d foto bersih disimpan ke Pictures/LitePix</string>
+    <string name="privacy_batch_unreadable">Foto pada urutan %1$s dalam pilihan tidak dapat dibuka dan akan dilewati.</string>
+    <string name="privacy_batch_share_partial">%1$d dari %2$d foto bersih siap dibagikan.</string>
+    <string name="privacy_scrub_save_batch">Hapus &amp; Simpan Batch</string>
+    <string name="privacy_clean_share_batch">Bagikan Batch Bersih</string>
+    <string name="privacy_all_metadata_title">Metadata Terdeteksi (%1$d)</string>
+    <string name="privacy_all_metadata_empty">Tidak ada tag metadata EXIF yang terbaca.</string>
+    <string name="privacy_redaction_mode_draw">Gambar</string>
+    <string name="privacy_redaction_mode_zoom">Zoom 2×</string>
+    <string name="privacy_redaction_remove_cd">Hapus tanda %1$d</string>
+    <string name="privacy_batch_note">Mode batch membersihkan foto secara berurutan. JPEG tanpa XMP menjaga profil ICC jika dipilih; format lain dikodekan ulang secara bersih.</string>
+    <string name="privacy_xmp_detected_note">Metadata XMP terdeteksi — pengkodean ulang penuh diperlukan untuk penghapusan tuntas.</string>
+
+    <!-- Lab Localization & Quick Share -->
+    <string name="lab_recipe_keep_date">Simpan Tanggal</string>
+    <string name="lab_recipe_strip_exif">Hapus EXIF</string>
+    <string name="lab_share_export_cd">Bagikan %1$s</string>
+    <string name="lab_export_missing">Foto ini tidak lagi tersedia di galeri.</string>
+    <string name="studio_already_in_queue">Foto yang dipilih sudah ada dalam antrean.</string>
+    <string name="privacy_choose_scrub_action">Pilih minimal satu bidang untuk dibersihkan atau nonaktifkan penyimpanan ICC.</string>
 </resources>

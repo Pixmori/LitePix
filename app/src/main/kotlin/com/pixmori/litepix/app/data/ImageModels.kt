@@ -90,14 +90,18 @@ data class NormalizedCropRect(
     val bottom: Float = 1f
 ) {
     fun normalized(): NormalizedCropRect {
-        val l = minOf(left, right).coerceIn(0f, 0.95f)
-        val t = minOf(top, bottom).coerceIn(0f, 0.95f)
-        val r = maxOf(left, right).coerceIn(l + 0.05f, 1f)
-        val b = maxOf(top, bottom).coerceIn(t + 0.05f, 1f)
+        val l = minOf(left, right).coerceIn(0f, 1f - MIN_SPAN)
+        val t = minOf(top, bottom).coerceIn(0f, 1f - MIN_SPAN)
+        val r = maxOf(left, right).coerceIn(l + MIN_SPAN, 1f)
+        val b = maxOf(top, bottom).coerceIn(t + MIN_SPAN, 1f)
         return NormalizedCropRect(l, t, r, b)
     }
 
     fun isFullImage(): Boolean = left <= 0.001f && top <= 0.001f && right >= 0.999f && bottom >= 0.999f
+
+    companion object {
+        internal const val MIN_SPAN = 0.05f
+    }
 }
 
 enum class MattingStyle(val label: String, val backgroundArgb: Int?, val primaryTextArgb: Int, val secondaryTextArgb: Int) {
@@ -144,7 +148,8 @@ data class ExifMetadataReport(
     val colorSpace: String? = null,
     val orientation: Int = 1,
     val populatedTagCount: Int = 0,
-    val hasXmp: Boolean = false
+    val hasXmp: Boolean = false,
+    val detailEntries: List<Pair<String, String>> = emptyList()
 ) {
     val hasGps: Boolean
         get() = latitude != null && longitude != null
@@ -205,8 +210,26 @@ data class CompressionConfig(
     val namingPattern: BatchNamingPattern = BatchNamingPattern.SUFFIX_LITE,
     val cropAspect: CropAspectRatio = CropAspectRatio.ORIGINAL,
     val customCropRect: NormalizedCropRect? = null,
-    val matting: MattingConfig = MattingConfig()
-)
+    val matting: MattingConfig = MattingConfig(),
+    val rotationDegrees: Int = 0,
+    val flipHorizontal: Boolean = false
+) {
+    val normalizedRotation: Int
+        get() = ((rotationDegrees % 360) + 360) % 360
+
+    fun rotatedClockwise(): CompressionConfig = copy(
+        // Rotation is stored before the mirror, which reverses its visible direction.
+        rotationDegrees = (normalizedRotation + if (flipHorizontal) 270 else 90) % 360,
+        customCropRect = null,
+        activePreset = null
+    )
+
+    fun flippedHorizontally(): CompressionConfig = copy(
+        flipHorizontal = !flipHorizontal,
+        customCropRect = null,
+        activePreset = null
+    )
+}
 
 @Serializable
 data class ExportRecord(
@@ -217,7 +240,9 @@ data class ExportRecord(
     val formatName: String,
     val exifScrubbed: Boolean,
     val timestampMillis: Long,
-    val fileCount: Int = 1
+    val fileCount: Int = 1,
+    val outputUri: String? = null,
+    val mimeType: String? = null
 )
 
 @Serializable
@@ -232,17 +257,31 @@ data class DarkroomRecipe(
     val keepCaptureDate: Boolean = false,
     val maxOutputBytes: Long? = null,
     val alphaBackgroundName: String = AlphaFlattenBackground.NONE.name,
-    val namingPatternName: String = BatchNamingPattern.SUFFIX_LITE.name
+    val namingPatternName: String = BatchNamingPattern.SUFFIX_LITE.name,
+    val cropAspectName: String = CropAspectRatio.ORIGINAL.name,
+    val mattingStyleName: String = MattingStyle.NONE.name,
+    val mattingShowDate: Boolean = false,
+    val mattingSignature: String = ""
 ) {
+    fun resolveFormat(): OutputFormat =
+        OutputFormat.entries.firstOrNull { it.name == formatName || it.label == formatName } ?: OutputFormat.WEBP
+
+    fun resolveCropAspect(): CropAspectRatio =
+        CropAspectRatio.entries.firstOrNull { it.name == cropAspectName } ?: CropAspectRatio.ORIGINAL
+
+    fun resolveMattingStyle(): MattingStyle =
+        MattingStyle.entries.firstOrNull { it.name == mattingStyleName } ?: MattingStyle.NONE
+
     fun toCompressionConfig(): CompressionConfig {
-        val format = OutputFormat.entries.firstOrNull { it.name == formatName || it.label == formatName }
-            ?: OutputFormat.WEBP
+        val format = resolveFormat()
         val resolution = ResolutionOption.entries.firstOrNull { it.maxEdgePx == maxEdgePx }
             ?: ResolutionOption.ORIGINAL
         val alpha = AlphaFlattenBackground.entries.firstOrNull { it.name == alphaBackgroundName }
             ?: AlphaFlattenBackground.NONE
         val naming = BatchNamingPattern.entries.firstOrNull { it.name == namingPatternName }
             ?: BatchNamingPattern.SUFFIX_LITE
+        val crop = resolveCropAspect()
+        val mattingStyle = resolveMattingStyle()
         return CompressionConfig(
             quality = quality.coerceIn(15, 100),
             resolution = resolution,
@@ -252,17 +291,35 @@ data class DarkroomRecipe(
             keepCaptureDate = keepCaptureDate && format == OutputFormat.JPEG,
             maxOutputBytes = maxOutputBytes,
             alphaBackground = alpha,
-            namingPattern = naming
+            namingPattern = naming,
+            cropAspect = crop,
+            matting = MattingConfig(
+                style = mattingStyle,
+                showDate = mattingShowDate && mattingStyle != MattingStyle.NONE,
+                customSignature = if (mattingStyle != MattingStyle.NONE) mattingSignature else ""
+            )
         )
     }
 
-    fun summaryLine(): String {
-        val format = OutputFormat.entries.firstOrNull { it.name == formatName || it.label == formatName }
-            ?: OutputFormat.WEBP
-        val edge = maxEdgePx?.let { "$it px" } ?: "Orig"
-        val exif = if (keepCaptureDate && format == OutputFormat.JPEG) "Keep Date" else "Strip EXIF"
-        val limit = maxOutputBytes?.let { " · ≤ ${ImageMath.formatByteSize(it)}" }.orEmpty()
-        return "$edge · ${format.label} $quality% · $exif$limit"
+    fun summaryLine(
+        origLabel: String = "Orig",
+        keepDateLabel: String = "Keep Date",
+        stripExifLabel: String = "Strip EXIF",
+        cropLabel: String? = null,
+        mattingLabel: String? = null
+    ): String {
+        val format = resolveFormat()
+        val parts = buildList {
+            add(maxEdgePx?.let { "$it px" } ?: origLabel)
+            add("${format.label} $quality%")
+            add(if (keepCaptureDate && format == OutputFormat.JPEG) keepDateLabel else stripExifLabel)
+            maxOutputBytes?.let { add("≤ ${ImageMath.formatByteSize(it)}") }
+            val resolvedCrop = cropLabel ?: resolveCropAspect().takeIf { it != CropAspectRatio.ORIGINAL }?.label
+            resolvedCrop?.let(::add)
+            val resolvedMatting = mattingLabel ?: resolveMattingStyle().takeIf { it != MattingStyle.NONE }?.label
+            resolvedMatting?.let(::add)
+        }
+        return parts.joinToString(" · ")
     }
 
     companion object {
@@ -277,12 +334,53 @@ data class DarkroomRecipe(
             keepCaptureDate = config.keepCaptureDate,
             maxOutputBytes = config.maxOutputBytes,
             alphaBackgroundName = config.alphaBackground.name,
-            namingPatternName = config.namingPattern.name
+            namingPatternName = config.namingPattern.name,
+            cropAspectName = config.cropAspect.name,
+            mattingStyleName = config.matting.style.name,
+            mattingShowDate = config.matting.showDate,
+            mattingSignature = config.matting.customSignature.trim()
         )
     }
 }
 
+object DarkroomRecords {
+    const val MAX_RECORDS = 200
+    private val json = kotlinx.serialization.json.Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    fun appendRecord(existing: List<ExportRecord>, record: ExportRecord): List<ExportRecord> =
+        (listOf(record) + existing).take(MAX_RECORDS)
+
+    fun totalSavedBytes(records: List<ExportRecord>): Long =
+        records.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0L) }
+
+    fun savingsByFormat(records: List<ExportRecord>): Map<String, Long> =
+        records.groupBy { it.formatName }
+            .mapValues { (_, group) -> totalSavedBytes(group) }
+            .filterValues { it > 0L }
+
+    fun encodeRecords(records: List<ExportRecord>): String = json.encodeToString(records.take(MAX_RECORDS))
+
+    fun decodeRecords(raw: String?): List<ExportRecord> =
+        if (raw.isNullOrBlank()) emptyList()
+        else runCatching { json.decodeFromString<List<ExportRecord>>(raw).take(MAX_RECORDS) }.getOrDefault(emptyList())
+
+    fun encodeRecipes(recipes: List<DarkroomRecipe>): String = json.encodeToString(recipes)
+
+    fun decodeRecipes(raw: String?): List<DarkroomRecipe> =
+        if (raw.isNullOrBlank()) emptyList()
+        else runCatching { json.decodeFromString<List<DarkroomRecipe>>(raw) }.getOrDefault(emptyList())
+}
+
 object ImageMath {
+
+    fun transformedDimensions(srcWidth: Int, srcHeight: Int, rotationDegrees: Int): Pair<Int, Int> {
+        if (srcWidth <= 0 || srcHeight <= 0) return 0 to 0
+        val normalized = ((rotationDegrees % 360) + 360) % 360
+        return if (normalized == 90 || normalized == 270) srcHeight to srcWidth else srcWidth to srcHeight
+    }
 
     fun calculateInSampleSize(
         srcWidth: Int,
@@ -327,7 +425,11 @@ object ImageMath {
         config: CompressionConfig
     ): Long {
         if (originalBytes <= 0L || srcWidth <= 0 || srcHeight <= 0) return 0L
-        val (targetW, targetH) = calculateTargetDimensions(srcWidth, srcHeight, config.resolution.maxEdgePx)
+        val (rotW, rotH) = transformedDimensions(srcWidth, srcHeight, config.rotationDegrees)
+        val cropRect = calculateCropRect(rotW, rotH, config)
+        val croppedW = ((cropRect.right - cropRect.left) * rotW).roundToInt().coerceIn(1, rotW)
+        val croppedH = ((cropRect.bottom - cropRect.top) * rotH).roundToInt().coerceIn(1, rotH)
+        val (targetW, targetH) = calculateTargetDimensions(croppedW, croppedH, config.resolution.maxEdgePx)
         val srcPixels = srcWidth.toDouble() * srcHeight.toDouble()
         val targetPixels = targetW.toDouble() * targetH.toDouble()
         val areaScale = min(1.0, (targetPixels / srcPixels).pow(0.92))

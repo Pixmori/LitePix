@@ -80,24 +80,28 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
   - [x] Connect theme preference into `LitePixTheme(darkTheme = ...)`, wire Clean Share `Intent.ACTION_SEND` / `ACTION_SEND_MULTIPLE` with `FLAG_GRANT_READ_URI_PERMISSION`, and clean up unused template stubs.
 
 ### Phase 4 — Verification & Google Play Release Prep
-- [ ] **4.1 Automated Tests:**
+- [x] **4.1 Automated Tests:**
   - [x] First Studio workflow verified with `testDebugUnitTest assembleDebug assembleDebugAndroidTest` and 2 instrumentation tests on Android 16 (API 36). The system picker-to-gallery flow was also exercised on the emulator.
   - [x] Batch Studio verified with 3 instrumentation tests on Android 16 (API 36), including partial export failure and retry. Two photos were selected in the system picker, previewed in Studio, and saved in a single batch.
-  - [x] Audit fixes verified with 12 host unit tests and 9 instrumentation tests on an Android 9 (API 28) emulator, including redaction state restoration, translucent mosaics, and filename stability after removing and adding photos.
-  - Unit tests for `ImageModels` math (`inSampleSize`, target dimensions, size estimation), `RecordsStore` serialization/totals, and `LitePixViewModel` state transitions.
-  - Run `.\gradlew.bat --no-daemon --console=plain testDebugUnitTest assembleDebug` cleanly with 0 failures.
+  - [x] Audit fixes verified with host unit tests (`ImageModelsTest`, `DarkroomRecordsTest`) and instrumentation tests (`ImageProcessorTest`, `MainScreenTest`, `StudioBatchTest`), including redaction state restoration, translucent mosaics, cache cleanup, transforms, and filename stability.
+  - [x] Verify edge-touching free crop resizing, clockwise rotation after a flip, partial Privacy Vault imports, and EXIF camera owner and body serial display on Android 9 (API 28).
+  - [x] Keep Studio save feedback beside the action, explain duplicate picks, and show why Privacy Vault actions are disabled when every field is kept.
+  - [x] Run `.\gradlew.bat --no-daemon --console=plain testDebugUnitTest assembleDebug` cleanly with 0 failures.
 - [ ] **4.2 Release Hardening:**
   - [x] Configure local Release signing with a PKCS12 keystore and separate password properties in the Git-ignored project `signing/` directory.
   - [x] Enable `isMinifyEnabled = true` and `isShrinkResources = true` for `release` build in `app/build.gradle.kts`, verify `.\gradlew.bat bundleRelease` builds `.aab` cleanly.
   - [x] Confirm merged `AndroidManifest.xml` has zero unintended permissions.
-  - Review the current Compose dependency's `libandroidx.graphics.path.so` and AndroidX Core's app-scoped dynamic receiver permission against the release constraints.
+  - [x] Confirm the Release APK and AAB contain no native libraries. R8 must discard the unused Graphics Path code before its JNI library is omitted.
+  - Review AndroidX Core's app-scoped dynamic receiver permission against the release constraints.
   - [x] Prepare the English store description, 512×512 icon, 1024×500 feature graphic, and four 1080×1920 phone screenshots.
   - [x] Prepare Google Play listing text for English, Simplified Chinese, Latin American Spanish, and Indonesian.
   - [x] Add Lab settings with theme selection, version, offline Privacy Policy, and the LitePix MIT license.
   - [x] Refine the Lab settings and recipe actions, and bundle Instrument Sans as the interface font.
   - [x] Keep Settings in the Lab header and place Clear Log next to Recent Exports.
   - [x] Use outline-only secondary controls and choices in Studio and Privacy Vault, with amber reserved for primary actions and active choices.
-  - Publish the policy at a public URL with a privacy contact and complete the Play Console Data safety form. Resolve Android Auto Backup handling of export history before finalizing those disclosures.
+  - [x] Resolve Android Auto Backup handling of export history: isolate export history into `darkroom_history` SharedPreferences excluded in `backup_rules.xml` & `data_extraction_rules.xml`, and align `privacy-policy.txt` / `docs/privacy/index.html`.
+  - [x] Automatically clean up expired temporary files under `cacheDir/shared/litepix-*` on startup.
+  - Publish the policy at a public URL with a privacy contact and complete the Play Console Data safety form.
 
 ---
 
@@ -105,18 +109,23 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 
 ### Milestone A — Quick Entry & Workflow Foundations
 - [x] **A.1 Share-to-LitePix (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`):** Receive `image/*` shares from external apps in `MainActivity`, pass them into `Darkroom` / `Studio`, and support single-photo handoff to Privacy Vault.
-- [x] **A.2 Custom Darkroom Recipes (`DarkroomRecipe`):** Save current Studio compression settings as named custom recipes, persist via `SharedPreferences` + `kotlinx.serialization`, and apply or delete them from Lab.
+- [x] **A.2 Custom Darkroom Recipes (`DarkroomRecipe`):** Save current Studio compression, crop aspect, and matting settings as named custom recipes, persist via `SharedPreferences` + `kotlinx.serialization`, localize recipe summaries, and apply or delete them from Lab.
 - [x] **A.3 Alpha Flattening & Batch Naming:** Flatten transparent images onto a selectable background (`None`, `Black`, `White`, `Darkroom`) when encoding JPEG/WebP, and support batch output naming patterns (`{name}_lite`, `LitePix_{date}_{index}`, `{name}_compressed`).
 - [x] Keep external shares pending while Studio or Privacy Vault is processing. Assign stable batch ordinals when photos enter the queue so adding photos after removal keeps prepared filenames distinct.
+- [x] Cap Lab export history (`MAX_RECORDS = 200`), persist off the main thread, and support quick re-sharing of saved gallery exports directly from Lab.
 
-### Milestone B — Privacy Vault Visual Redaction
+### Milestone B — Privacy Vault Visual Redaction & Batch Scrub
 - [x] **B.1 Optical Redaction:** Interactive touch/drag redaction regions in Privacy Vault supporting pixelation mosaic and solid darkroom/amber bars, applied during the single clean export pass.
 - [x] Restore redaction regions with the selected photo after tab changes and activity recreation. Use the same image-relative mosaic grid in preview and export, and replace translucent pixels inside each mosaic region.
+- [x] **B.2 Batch EXIF Scrub, Full Metadata Inspector & Precision Redaction:** Support multi-photo sequential EXIF scrubbing & sharing in Privacy Vault, expandable full detected EXIF tag inspector, explicit XMP notice, 2× zoom/pan redaction viewport, per-mark removal chips, and PNG preservation on re-encode.
+- [x] Keep unreadable selections in the batch total, identify their selection positions, report partial outputs, and show the EXIF fields covered by granular scrubbing.
+- [x] Preview the selected photo in a batch. When only one photo can be opened, keep its redaction editor available and include the original selection count in export feedback.
 
-### Milestone C — Studio Crop & EXIF Matting Frame
-- [x] **C.1 Aspect Ratio Crop:** Free, `1:1`, `4:5`, `16:9`, and `9:16` normalized crop rects applied before resizing/encoding.
+### Milestone C — Studio Transform, Crop & EXIF Matting Frame
+- [x] **C.1 Aspect Ratio Crop & Transform:** Free (corner-resizable & movable), `1:1`, `4:5`, `16:9`, and `9:16` normalized crop rects plus manual 90° clockwise rotation and horizontal flip applied before resizing/encoding, reflected in size estimates.
+- [x] Use a shared minimum size when drawing and resizing free crops. Apply rotation clockwise to the current preview, including after a horizontal flip.
 - [x] **C.2 Darkroom Matting Frame:** Optional minimalist white/obsidian border displaying camera make/model and exposure telemetry (with optional date/location hiding) before stripping file EXIF.
 - [x] Recalculate fixed-ratio crop sizes for each photo while retaining the adjusted center. Measure and ellipsize frame captions and telemetry within their available widths.
 
-### Milestone D — Optical Telemetry
-- [x] **D.1 Luminance Histogram:** Collapsible Studio preview histogram comparing original vs. compressed tonal distribution.
+### Milestone D — Optical Telemetry & Loupe
+- [x] **D.1 Luminance Histogram & 1:1 Loupe Pan:** Collapsible Studio preview histogram comparing original vs. compressed tonal distribution, and drag-to-pan inspection in 1:1 Loupe mode.

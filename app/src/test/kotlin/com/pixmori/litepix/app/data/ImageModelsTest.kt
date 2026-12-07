@@ -114,13 +114,78 @@ class ImageModelsTest {
             keepCaptureDate = true,
             maxOutputBytes = 400L * 1024,
             alphaBackground = AlphaFlattenBackground.WHITE,
-            namingPattern = BatchNamingPattern.LITEPIX_DATE_INDEX
+            namingPattern = BatchNamingPattern.LITEPIX_DATE_INDEX,
+            cropAspect = CropAspectRatio.PORTRAIT_4_5,
+            matting = MattingConfig(
+                style = MattingStyle.OBSIDIAN_BLACK,
+                showDate = true,
+                customSignature = "Pixmori Studio"
+            )
         )
         val recipe = DarkroomRecipe.fromConfig("r1", "Portfolio JPEG", originalConfig)
         val decoded = Json.decodeFromString<DarkroomRecipe>(Json.encodeToString(recipe))
         assertEquals(originalConfig, decoded.toCompressionConfig())
         assertTrue(decoded.summaryLine().contains("1440 px"))
         assertTrue(decoded.summaryLine().contains("JPEG 74%"))
+        assertTrue(decoded.summaryLine().contains("4:5"))
+        assertTrue(decoded.summaryLine().contains("Obsidian"))
+    }
+
+    @Test
+    fun darkroomRecipe_decodesLegacyJsonWithoutCropOrMattingFields() {
+        val legacyJson = """
+            [{"id":"old","name":"Legacy","quality":82,"maxEdgePx":1920,"formatName":"WEBP","stripExif":true}]
+        """.trimIndent()
+        val decoded = DarkroomRecords.decodeRecipes(legacyJson)
+        assertEquals(1, decoded.size)
+        val config = decoded.first().toCompressionConfig()
+        assertEquals(CropAspectRatio.ORIGINAL, config.cropAspect)
+        assertEquals(MattingStyle.NONE, config.matting.style)
+        assertEquals(82, config.quality)
+    }
+
+    @Test
+    fun estimateOutputBytes_reflectsCropReductionAndRotation() {
+        val uncropped = ImageMath.estimateOutputBytes(
+            originalBytes = 5_000_000L,
+            srcWidth = 4000,
+            srcHeight = 3000,
+            config = CompressionConfig(resolution = ResolutionOption.ORIGINAL, format = OutputFormat.JPEG)
+        )
+        val cropped = ImageMath.estimateOutputBytes(
+            originalBytes = 5_000_000L,
+            srcWidth = 4000,
+            srcHeight = 3000,
+            config = CompressionConfig(
+                resolution = ResolutionOption.ORIGINAL,
+                format = OutputFormat.JPEG,
+                cropAspect = CropAspectRatio.FREE,
+                customCropRect = NormalizedCropRect(0.25f, 0.25f, 0.75f, 0.75f)
+            )
+        )
+        assertTrue(cropped < uncropped)
+
+        assertEquals(3000 to 4000, ImageMath.transformedDimensions(4000, 3000, 90))
+        assertEquals(4000 to 3000, ImageMath.transformedDimensions(4000, 3000, 180))
+        assertEquals(3000 to 4000, ImageMath.transformedDimensions(4000, 3000, 270))
+    }
+
+    @Test
+    fun compressionConfig_rotateAndFlipClearCustomCropAndWrapAngle() {
+        val base = CompressionConfig(
+            cropAspect = CropAspectRatio.FREE,
+            customCropRect = NormalizedCropRect(0.1f, 0.1f, 0.9f, 0.9f)
+        )
+        val r90 = base.rotatedClockwise()
+        assertEquals(90, r90.normalizedRotation)
+        assertEquals(null, r90.customCropRect)
+        val r360 = r90.rotatedClockwise().rotatedClockwise().rotatedClockwise()
+        assertEquals(0, r360.normalizedRotation)
+
+        val flipped = base.flippedHorizontally()
+        assertTrue(flipped.flipHorizontal)
+        assertEquals(null, flipped.customCropRect)
+        assertFalse(flipped.flippedHorizontally().flipHorizontal)
     }
 
     @Test

@@ -12,17 +12,22 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -38,6 +43,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.hypot
 import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.AlphaFlattenBackground
 import com.pixmori.litepix.app.data.BatchNamingPattern
@@ -46,7 +54,6 @@ import com.pixmori.litepix.app.data.CropAspectRatio
 import com.pixmori.litepix.app.data.ExifMetadataReport
 import com.pixmori.litepix.app.data.ImageMath
 import com.pixmori.litepix.app.data.ImageProcessor
-import com.pixmori.litepix.app.data.MattingConfig
 import com.pixmori.litepix.app.data.MattingStyle
 import com.pixmori.litepix.app.data.NormalizedCropRect
 import com.pixmori.litepix.app.data.OutputFormat
@@ -70,6 +77,17 @@ internal fun StudioViewfinder(
     onCompressedPreview: (Bitmap?) -> Unit = {}
 ) {
     val context = LocalContext.current.applicationContext
+    val needsTransform = config.normalizedRotation != 0 || config.flipHorizontal
+    val transformedSource by produceState<Bitmap?>(null, source, config.normalizedRotation, config.flipHorizontal) {
+        value = if (!needsTransform) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                ImageProcessor.applyUserTransform(source, config.normalizedRotation, config.flipHorizontal)
+            }
+        }
+    }
+    val displaySource = if (needsTransform) (transformedSource ?: source) else source
     val after by produceState<Bitmap?>(null, source, config, preparedUri, exifReport) {
         value = null
         if (preparedUri == null) {
@@ -88,27 +106,65 @@ internal fun StudioViewfinder(
     }
     var split by rememberSaveable { mutableFloatStateOf(0.52f) }
     var loupe by rememberSaveable { mutableStateOf(false) }
+    var panOffset by remember(displaySource, loupe) { mutableStateOf(Offset.Zero) }
     val accent = LocalDarkroomColors.current.amber
     val contentScale = if (loupe) ContentScale.None else ContentScale.Fit
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         // The slider measures its range between thumb centers. Match those endpoints to the preview.
         val splitInset = (maxWidth * previewSplitRange.start - opticalThumbWidth / 2).coerceAtLeast(0.dp)
-        Image(remember(source) { source.asImageBitmap() }, stringResource(R.string.studio_original_preview_cd),
-            Modifier.fillMaxSize(), contentScale = contentScale)
-        after?.let { bitmap ->
-            Image(remember(bitmap) { bitmap.asImageBitmap() }, stringResource(R.string.studio_compressed_preview_cd),
-                Modifier.fillMaxSize().drawWithContent {
-                    clipRect(left = size.width * split) { this@drawWithContent.drawContent() }
-                }, contentScale = contentScale)
-        }
-        Canvas(Modifier.fillMaxSize().pointerInput(after != null) {
-            if (after != null) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    split = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(previewSplitRange)
+        val density = LocalDensity.current
+        val boxW = with(density) { maxWidth.toPx() }
+        val boxH = with(density) { maxHeight.toPx() }
+        val maxPanX = ((displaySource.width - boxW) / 2f).coerceAtLeast(0f)
+        val maxPanY = ((displaySource.height - boxH) / 2f).coerceAtLeast(0f)
+
+        Image(
+            bitmap = remember(displaySource) { displaySource.asImageBitmap() },
+            contentDescription = stringResource(R.string.studio_original_preview_cd),
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                if (loupe) {
+                    translationX = panOffset.x
+                    translationY = panOffset.y
                 }
-            }
-        }) {
+            },
+            contentScale = contentScale
+        )
+        after?.let { bitmap ->
+            Image(
+                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                contentDescription = stringResource(R.string.studio_compressed_preview_cd),
+                modifier = Modifier.fillMaxSize()
+                    .drawWithContent {
+                        clipRect(left = size.width * split) { this@drawWithContent.drawContent() }
+                    }
+                    .graphicsLayer {
+                        if (loupe) {
+                            translationX = panOffset.x
+                            translationY = panOffset.y
+                        }
+                    },
+                contentScale = contentScale
+            )
+        }
+        Canvas(
+            Modifier.fillMaxSize()
+                .pointerInput(loupe, after != null, maxPanX, maxPanY) {
+                    if (loupe) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            panOffset = Offset(
+                                x = (panOffset.x + dragAmount.x).coerceIn(-maxPanX, maxPanX),
+                                y = (panOffset.y + dragAmount.y).coerceIn(-maxPanY, maxPanY)
+                            )
+                        }
+                    } else if (after != null) {
+                        detectHorizontalDragGestures { change, _ ->
+                            change.consume()
+                            split = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(previewSplitRange)
+                        }
+                    }
+                }
+        ) {
             val inset = 10.dp.toPx()
             val line = 12.dp.toPx()
             for (dx in listOf(1, -1)) {
@@ -130,8 +186,25 @@ internal fun StudioViewfinder(
             Surface(shape = MaterialTheme.shapes.small) { Text(stringResource(R.string.studio_after), Modifier.padding(5.dp)) }
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
-            OpticalAction(onClick = { loupe = !loupe }, Modifier.align(Alignment.End).padding(end = 12.dp)) {
-                Text(stringResource(if (loupe) R.string.studio_loupe_active else R.string.studio_loupe))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (loupe && (maxPanX > 0f || maxPanY > 0f)) {
+                    Surface(shape = MaterialTheme.shapes.small) {
+                        Text(
+                            stringResource(R.string.studio_loupe_pan_hint),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
+                OpticalAction(onClick = { loupe = !loupe }) {
+                    Text(stringResource(if (loupe) R.string.studio_loupe_active else R.string.studio_loupe))
+                }
             }
             // Before is physically on the left, even when the app layout is RTL.
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -263,15 +336,32 @@ internal fun StudioSettings(
             }
         }
     }
-    val advancedSummary = remember(config) {
-        buildList {
-            config.maxOutputBytes?.let { add("≤ ${ImageMath.formatByteSize(it)}") }
-            if (config.cropAspect != CropAspectRatio.ORIGINAL) add(config.cropAspect.label)
-            if (config.matting.style != MattingStyle.NONE) add(config.matting.style.label)
-            if (config.alphaBackground != AlphaFlattenBackground.NONE) add(config.alphaBackground.label)
-            if (config.namingPattern != BatchNamingPattern.SUFFIX_LITE) add(config.namingPattern.label)
-        }.joinToString(" · ")
+    val cropSummaryLabel = when (config.cropAspect) {
+        CropAspectRatio.ORIGINAL -> null
+        CropAspectRatio.FREE -> stringResource(R.string.crop_free)
+        else -> config.cropAspect.label
     }
+    val mattingSummaryLabel = when (config.matting.style) {
+        MattingStyle.NONE -> null
+        MattingStyle.GALLERY_WHITE -> stringResource(R.string.matting_white)
+        MattingStyle.OBSIDIAN_BLACK -> stringResource(R.string.matting_obsidian)
+    }
+    val alphaSummaryLabel = when (config.alphaBackground) {
+        AlphaFlattenBackground.NONE -> null
+        AlphaFlattenBackground.BLACK -> stringResource(R.string.alpha_black)
+        AlphaFlattenBackground.WHITE -> stringResource(R.string.alpha_white)
+        AlphaFlattenBackground.DARKROOM -> stringResource(R.string.alpha_darkroom)
+    }
+    val flipSummaryLabel = if (config.flipHorizontal) stringResource(R.string.studio_flip_h) else null
+    val advancedSummary = buildList {
+        config.maxOutputBytes?.let { add("≤ ${ImageMath.formatByteSize(it)}") }
+        if (config.normalizedRotation != 0) add("${config.normalizedRotation}°")
+        flipSummaryLabel?.let(::add)
+        cropSummaryLabel?.let(::add)
+        mattingSummaryLabel?.let(::add)
+        alphaSummaryLabel?.let(::add)
+        if (config.namingPattern != BatchNamingPattern.SUFFIX_LITE) add(config.namingPattern.label)
+    }.joinToString(" · ")
     DarkroomCard {
         Row(
             Modifier.fillMaxWidth(),
@@ -301,6 +391,38 @@ internal fun StudioSettings(
                         stringResource(R.string.studio_per_photo_limit, ImageMath.formatByteSize(it))
                     } ?: stringResource(R.string.studio_set_size_limit)
                 )
+            }
+            Text(stringResource(R.string.studio_transform), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OpticalAction(
+                    onClick = { onChange(config.rotatedClockwise()) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        if (config.normalizedRotation == 0) stringResource(R.string.studio_rotate_90)
+                        else "${stringResource(R.string.studio_rotate_90)} (${config.normalizedRotation}°)"
+                    )
+                }
+                OpticalAction(
+                    onClick = { onChange(config.flippedHorizontally()) },
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Outlined.Flip,
+                        contentDescription = null,
+                        tint = if (config.flipHorizontal) LocalDarkroomColors.current.accentInk
+                        else LocalContentColor.current,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        stringResource(R.string.studio_flip_h),
+                        color = if (config.flipHorizontal) LocalDarkroomColors.current.accentInk
+                        else LocalContentColor.current
+                    )
+                }
             }
             Text(stringResource(R.string.studio_aspect_crop), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -427,16 +549,29 @@ internal fun StudioSettings(
         )
     }
     if (showCropDialog && previewBitmap != null) {
-        CropAdjustDialog(
-            bitmap = previewBitmap,
-            aspect = config.cropAspect,
-            initialRect = ImageMath.calculateCropRect(previewBitmap.width, previewBitmap.height, config),
-            onDismiss = { showCropDialog = false },
-            onApply = { rect ->
-                onChange(config.copy(customCropRect = rect, activePreset = null))
-                showCropDialog = false
+        val needsTransform = config.normalizedRotation != 0 || config.flipHorizontal
+        val transformedCropPreview by produceState<Bitmap?>(null, previewBitmap, config.normalizedRotation, config.flipHorizontal) {
+            value = if (!needsTransform) {
+                previewBitmap
+            } else {
+                withContext(Dispatchers.Default) {
+                    ImageProcessor.applyUserTransform(previewBitmap, config.normalizedRotation, config.flipHorizontal)
+                }
             }
-        )
+        }
+        val cropPreview = if (needsTransform) transformedCropPreview else previewBitmap
+        if (cropPreview != null) {
+            CropAdjustDialog(
+                bitmap = cropPreview,
+                aspect = config.cropAspect,
+                initialRect = ImageMath.calculateCropRect(cropPreview.width, cropPreview.height, config),
+                onDismiss = { showCropDialog = false },
+                onApply = { rect ->
+                    onChange(config.copy(customCropRect = rect, activePreset = null))
+                    showCropDialog = false
+                }
+            )
+        }
     }
     if (chooseLimit) {
         val sizeKb = limitInput.toLongOrNull()?.takeIf { it in 1..102_400 }
@@ -562,6 +697,8 @@ private fun OpticalSlider(
         })
 }
 
+private enum class FreeCropDragMode { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, MOVE, DRAW_NEW }
+
 @Composable
 private fun CropAdjustDialog(
     bitmap: Bitmap,
@@ -570,9 +707,11 @@ private fun CropAdjustDialog(
     onDismiss: () -> Unit,
     onApply: (NormalizedCropRect) -> Unit
 ) {
-    var rect by remember { mutableStateOf(initialRect) }
+    var rect by remember(bitmap, aspect) { mutableStateOf(initialRect) }
     var freeStart by remember { mutableStateOf<Offset?>(null) }
+    var dragMode by remember { mutableStateOf(FreeCropDragMode.DRAW_NEW) }
     val optical = LocalDarkroomColors.current
+    val cornerHitRadiusPx = with(LocalDensity.current) { 28.dp.toPx() }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = OpticalCut,
@@ -585,7 +724,7 @@ private fun CropAdjustDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (aspect == CropAspectRatio.FREE) stringResource(R.string.studio_crop_free_hint)
+                    if (aspect == CropAspectRatio.FREE) stringResource(R.string.studio_crop_free_adjust_hint)
                     else stringResource(R.string.studio_crop_pan_hint, aspect.label),
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -608,11 +747,29 @@ private fun CropAdjustDialog(
                             contentScale = ContentScale.FillBounds
                         )
                         Canvas(
-                            Modifier.fillMaxSize().pointerInput(aspect) {
+                            Modifier.fillMaxSize().pointerInput(aspect, cornerHitRadiusPx) {
                                 detectDragGestures(
                                     onDragStart = { start ->
                                         if (aspect == CropAspectRatio.FREE) {
                                             freeStart = start
+                                            val w = size.width.toFloat().coerceAtLeast(1f)
+                                            val h = size.height.toFloat().coerceAtLeast(1f)
+                                            val l = rect.left * w
+                                            val t = rect.top * h
+                                            val r = rect.right * w
+                                            val b = rect.bottom * h
+                                            val corners = listOf(
+                                                FreeCropDragMode.TOP_LEFT to hypot(start.x - l, start.y - t),
+                                                FreeCropDragMode.TOP_RIGHT to hypot(start.x - r, start.y - t),
+                                                FreeCropDragMode.BOTTOM_LEFT to hypot(start.x - l, start.y - b),
+                                                FreeCropDragMode.BOTTOM_RIGHT to hypot(start.x - r, start.y - b)
+                                            )
+                                            val nearest = corners.minBy { it.second }
+                                            dragMode = when {
+                                                nearest.second <= cornerHitRadiusPx -> nearest.first
+                                                !rect.isFullImage() && start.x in l..r && start.y in t..b -> FreeCropDragMode.MOVE
+                                                else -> FreeCropDragMode.DRAW_NEW
+                                            }
                                         }
                                     },
                                     onDrag = { change, dragAmount ->
@@ -620,14 +777,50 @@ private fun CropAdjustDialog(
                                         val w = size.width.toFloat().coerceAtLeast(1f)
                                         val h = size.height.toFloat().coerceAtLeast(1f)
                                         if (aspect == CropAspectRatio.FREE) {
-                                            val s = freeStart ?: change.position
-                                            val e = change.position
-                                            rect = NormalizedCropRect(
-                                                left = s.x / w,
-                                                top = s.y / h,
-                                                right = e.x / w,
-                                                bottom = e.y / h
-                                            ).normalized()
+                                            val minSpan = NormalizedCropRect.MIN_SPAN
+                                            val maxLeft = (rect.right - minSpan).coerceAtLeast(0f)
+                                            val maxTop = (rect.bottom - minSpan).coerceAtLeast(0f)
+                                            val minRight = (rect.left + minSpan).coerceAtMost(1f)
+                                            val minBottom = (rect.top + minSpan).coerceAtMost(1f)
+                                            when (dragMode) {
+                                                FreeCropDragMode.TOP_LEFT -> {
+                                                    val nl = (change.position.x / w).coerceIn(0f, maxLeft)
+                                                    val nt = (change.position.y / h).coerceIn(0f, maxTop)
+                                                    rect = rect.copy(left = nl, top = nt)
+                                                }
+                                                FreeCropDragMode.TOP_RIGHT -> {
+                                                    val nr = (change.position.x / w).coerceIn(minRight, 1f)
+                                                    val nt = (change.position.y / h).coerceIn(0f, maxTop)
+                                                    rect = rect.copy(right = nr, top = nt)
+                                                }
+                                                FreeCropDragMode.BOTTOM_LEFT -> {
+                                                    val nl = (change.position.x / w).coerceIn(0f, maxLeft)
+                                                    val nb = (change.position.y / h).coerceIn(minBottom, 1f)
+                                                    rect = rect.copy(left = nl, bottom = nb)
+                                                }
+                                                FreeCropDragMode.BOTTOM_RIGHT -> {
+                                                    val nr = (change.position.x / w).coerceIn(minRight, 1f)
+                                                    val nb = (change.position.y / h).coerceIn(minBottom, 1f)
+                                                    rect = rect.copy(right = nr, bottom = nb)
+                                                }
+                                                FreeCropDragMode.MOVE -> {
+                                                    val rw = rect.right - rect.left
+                                                    val rh = rect.bottom - rect.top
+                                                    val nl = (rect.left + dragAmount.x / w).coerceIn(0f, 1f - rw)
+                                                    val nt = (rect.top + dragAmount.y / h).coerceIn(0f, 1f - rh)
+                                                    rect = NormalizedCropRect(nl, nt, nl + rw, nt + rh)
+                                                }
+                                                FreeCropDragMode.DRAW_NEW -> {
+                                                    val s = freeStart ?: change.position
+                                                    val e = change.position
+                                                    rect = NormalizedCropRect(
+                                                        left = s.x / w,
+                                                        top = s.y / h,
+                                                        right = e.x / w,
+                                                        bottom = e.y / h
+                                                    ).normalized()
+                                                }
+                                            }
                                         } else {
                                             val rw = rect.right - rect.left
                                             val rh = rect.bottom - rect.top
@@ -651,6 +844,19 @@ private fun CropAdjustDialog(
                             drawRect(shade, Offset(0f, t), Size(l, b - t))
                             drawRect(shade, Offset(r, t), Size(size.width - r, b - t))
                             drawRect(optical.amber, Offset(l, t), Size(r - l, b - t), style = Stroke(1.5.dp.toPx()))
+                            if (aspect == CropAspectRatio.FREE) {
+                                val handle = 12.dp.toPx().coerceAtMost(minOf(r - l, b - t) / 2f)
+                                val stroke = 3.dp.toPx()
+                                // Corner L-brackets for visual grab affordance
+                                drawLine(optical.amber, Offset(l, t), Offset(l + handle, t), stroke)
+                                drawLine(optical.amber, Offset(l, t), Offset(l, t + handle), stroke)
+                                drawLine(optical.amber, Offset(r, t), Offset(r - handle, t), stroke)
+                                drawLine(optical.amber, Offset(r, t), Offset(r, t + handle), stroke)
+                                drawLine(optical.amber, Offset(l, b), Offset(l + handle, b), stroke)
+                                drawLine(optical.amber, Offset(l, b), Offset(l, b - handle), stroke)
+                                drawLine(optical.amber, Offset(r, b), Offset(r - handle, b), stroke)
+                                drawLine(optical.amber, Offset(r, b), Offset(r, b - handle), stroke)
+                            }
                         }
                     }
                 }

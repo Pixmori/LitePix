@@ -43,13 +43,42 @@ data class ExportOutcome(
 )
 
 object ImageProcessor {
+    suspend fun cleanupStaleSharedCache(
+        context: Context,
+        maxAgeMillis: Long = 24L * 60 * 60 * 1000L
+    ) = withContext(Dispatchers.IO) {
+        val sharedDir = File(context.cacheDir, "shared")
+        if (!sharedDir.isDirectory) return@withContext
+        val cutoff = System.currentTimeMillis() - maxAgeMillis
+        sharedDir.listFiles()?.forEach { entry ->
+            if (entry.name.startsWith("litepix-") && entry.lastModified() <= cutoff) {
+                runCatching { entry.deleteRecursively() }
+            }
+        }
+    }
+
+    internal fun applyUserTransform(
+        source: Bitmap,
+        rotationDegrees: Int,
+        flipHorizontal: Boolean
+    ): Bitmap {
+        val normalized = ((rotationDegrees % 360) + 360) % 360
+        if (normalized == 0 && !flipHorizontal) return source
+        val matrix = Matrix()
+        if (normalized != 0) matrix.postRotate(normalized.toFloat())
+        if (flipHorizontal) matrix.postScale(-1f, 1f)
+        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    }
+
     suspend fun compressionPreview(
         source: Bitmap,
         config: CompressionConfig,
         exifReport: ExifMetadataReport = ExifMetadataReport()
     ): Bitmap? =
         withContext(Dispatchers.IO) {
-            val cropped = applyCrop(source, config)
+            val transformed = applyUserTransform(source, config.normalizedRotation, config.flipHorizontal)
+            val cropped = applyCrop(transformed, config)
+            if (transformed !== source && cropped !== transformed) transformed.recycle()
             val (width, height) = ImageMath.calculateTargetDimensions(
                 cropped.width, cropped.height, config.resolution.maxEdgePx
             )
@@ -88,23 +117,6 @@ object ImageProcessor {
                 if (sample !== source) sample.recycle()
             }
         }
-
-    private val inspectedTags = listOf(
-        ExifInterface.TAG_GPS_LATITUDE,
-        ExifInterface.TAG_GPS_LONGITUDE,
-        ExifInterface.TAG_GPS_ALTITUDE,
-        ExifInterface.TAG_MAKE,
-        ExifInterface.TAG_MODEL,
-        ExifInterface.TAG_LENS_MODEL,
-        ExifInterface.TAG_DATETIME_ORIGINAL,
-        ExifInterface.TAG_DATETIME,
-        ExifInterface.TAG_FOCAL_LENGTH,
-        ExifInterface.TAG_F_NUMBER,
-        ExifInterface.TAG_EXPOSURE_TIME,
-        ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
-        ExifInterface.TAG_SOFTWARE,
-        ExifInterface.TAG_IMAGE_UNIQUE_ID
-    )
 
     private val gpsTags = listOf(
         ExifInterface.TAG_GPS_LATITUDE,
@@ -167,6 +179,15 @@ object ImageProcessor {
         ExifInterface.TAG_OFFSET_TIME_DIGITIZED
     )
 
+    private val inspectedTags = gpsTags + deviceTags + timestampTags + listOf(
+        ExifInterface.TAG_FOCAL_LENGTH,
+        ExifInterface.TAG_F_NUMBER,
+        ExifInterface.TAG_EXPOSURE_TIME,
+        ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+        ExifInterface.TAG_COLOR_SPACE,
+        ExifInterface.TAG_XMP
+    )
+
     suspend fun inspectImage(context: Context, uri: Uri): QueuedPhoto = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         var displayName = "photo_${System.currentTimeMillis()}.jpg"
@@ -213,9 +234,10 @@ object ImageProcessor {
             BitmapFactory.decodeStream(stream, null, bounds)
         }
 
+        val rawW = bounds.outWidth
+        val rawH = bounds.outHeight
+        check(rawW > 0 && rawH > 0) { "Unable to read image dimensions" }
         val exifReport = readExifReport(context, uri)
-        val rawW = bounds.outWidth.coerceAtLeast(1)
-        val rawH = bounds.outHeight.coerceAtLeast(1)
         val isSwapped = exifReport.orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
             exifReport.orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
             exifReport.orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
@@ -294,8 +316,10 @@ object ImageProcessor {
         )
         val sharedDir = File(context.cacheDir, "shared").apply { mkdirs() }
         val oriented = applyExifOrientation(decoded, photo.exifReport.orientation)
-        val cropped = applyCrop(oriented, config)
-        if (cropped !== oriented) oriented.recycle()
+        val transformed = applyUserTransform(oriented, config.normalizedRotation, config.flipHorizontal)
+        if (transformed !== oriented) oriented.recycle()
+        val cropped = applyCrop(transformed, config)
+        if (cropped !== transformed) transformed.recycle()
         val scaled = scaleDown(cropped, maxEdge)
         val flattened = flattenAlphaIfNeeded(scaled, config.alphaBackground)
         if (flattened !== scaled) scaled.recycle()
@@ -352,7 +376,11 @@ object ImageProcessor {
                     outputBytes = outBytes,
                     formatName = config.format.label,
                     exifScrubbed = config.stripExif && !config.keepCaptureDate,
-                    timestampMillis = System.currentTimeMillis()
+                    timestampMillis = System.currentTimeMillis(),
+                    outputUri = if (saveToGallery && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        exportUri.toString()
+                    } else null,
+                    mimeType = config.format.mimeType
                 )
             )
         } finally {
@@ -516,7 +544,13 @@ object ImageProcessor {
             }
             check(cache.length() == prepared.outputBytes) { "Prepared output size changed" }
             val uri = writeToMediaStore(context, cache, prepared.outputFileName, prepared.mimeType)
-            prepared.copy(outputUri = uri)
+            prepared.copy(
+                outputUri = uri,
+                record = prepared.record.copy(
+                    outputUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) uri.toString() else null,
+                    mimeType = prepared.mimeType
+                )
+            )
         } finally {
             cache.delete()
         }
@@ -534,6 +568,8 @@ object ImageProcessor {
         val isJpeg = sourceMime.equals("image/jpeg", ignoreCase = true) ||
             photo.displayName.endsWith(".jpg", ignoreCase = true) ||
             photo.displayName.endsWith(".jpeg", ignoreCase = true)
+        val isPng = sourceMime.equals("image/png", ignoreCase = true) ||
+            photo.displayName.endsWith(".png", ignoreCase = true)
 
         val baseName = photo.displayName.substringAfterLast('/').substringAfterLast('\\')
             .substringBeforeLast('.').ifBlank { "litepix" }
@@ -573,8 +609,16 @@ object ImageProcessor {
                     check(gpsTags.none(savedExif::hasAttribute)) { "GPS metadata remains in the clean copy" }
                 }
             } else {
-                outExt = if (isJpeg) "jpg" else "webp"
-                outMime = if (isJpeg) "image/jpeg" else "image/webp"
+                outExt = when {
+                    isJpeg -> "jpg"
+                    isPng -> "png"
+                    else -> "webp"
+                }
+                outMime = when {
+                    isJpeg -> "image/jpeg"
+                    isPng -> "image/png"
+                    else -> "image/webp"
+                }
                 tempFile = File(tempDir, "${baseName}_clean.$outExt")
                 val oriented = loadOrientedPreview(context, uri, maxEdge = 4096)
                     ?: error("Unable to decode ${photo.displayName}")
@@ -582,12 +626,13 @@ object ImageProcessor {
                 if (processed !== oriented) oriented.recycle()
                 try {
                     FileOutputStream(tempFile).use { fos ->
-                        val format = if (isJpeg) {
-                            Bitmap.CompressFormat.JPEG
-                        } else {
-                            resolveCompressFormat(OutputFormat.WEBP)
+                        val format = when {
+                            isJpeg -> Bitmap.CompressFormat.JPEG
+                            isPng -> Bitmap.CompressFormat.PNG
+                            else -> resolveCompressFormat(OutputFormat.WEBP)
                         }
-                        check(processed.compress(format, 95, fos)) { "Unable to encode clean copy" }
+                        val quality = if (isPng) 100 else 95
+                        check(processed.compress(format, quality, fos)) { "Unable to encode clean copy" }
                     }
                 } finally {
                     processed.recycle()
@@ -615,7 +660,11 @@ object ImageProcessor {
                     formatName = "EXIF",
                     exifScrubbed = true,
                     timestampMillis = System.currentTimeMillis(),
-                    fileCount = 1
+                    fileCount = 1,
+                    outputUri = if (saveToGallery && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        exportUri.toString()
+                    } else null,
+                    mimeType = outMime
                 )
             )
         } finally {
@@ -663,7 +712,14 @@ object ImageProcessor {
                     else -> null
                 }
 
-                val tagCount = inspectedTags.count { exif.getAttribute(it) != null }
+                val details = inspectedTags.mapNotNull { tag ->
+                    val value = if (tag == ExifInterface.TAG_MAKER_NOTE || tag == ExifInterface.TAG_XMP) {
+                        exif.getAttributeBytes(tag)?.let { ImageMath.formatByteSize(it.size.toLong()) }
+                    } else {
+                        exif.getAttribute(tag)?.trim()?.takeIf { it.isNotEmpty() }
+                    }
+                    value?.let { tag to it }
+                }
 
                 ExifMetadataReport(
                     latitude = latLong?.getOrNull(0),
@@ -675,8 +731,9 @@ object ImageProcessor {
                     exposureSummary = exposureSummary,
                     colorSpace = colorSpace,
                     orientation = orientation,
-                    populatedTagCount = tagCount,
-                    hasXmp = exif.hasAttribute(ExifInterface.TAG_XMP)
+                    populatedTagCount = details.size,
+                    hasXmp = exif.hasAttribute(ExifInterface.TAG_XMP),
+                    detailEntries = details
                 )
             } ?: ExifMetadataReport()
         }.getOrDefault(ExifMetadataReport())

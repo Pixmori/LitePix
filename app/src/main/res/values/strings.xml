@@ -190,4 +190,35 @@
     <string name="settings_theme_appearance">Theme Appearance</string>
     <string name="settings_language">Language</string>
     <string name="language_system">Follow System</string>
+
+    <!-- Studio Transform & Enhanced Controls -->
+    <string name="studio_transform">Rotate &amp; Flip</string>
+    <string name="studio_rotate_90">Rotate 90°</string>
+    <string name="studio_flip_h">Flip H</string>
+    <string name="studio_loupe_pan_hint">Drag image to pan</string>
+    <string name="studio_crop_free_adjust_hint">Drag corners to resize, inside to move, or outside to redraw.</string>
+
+    <!-- Privacy Vault Batch & Inspector -->
+    <string name="privacy_choose_photos">Choose photos</string>
+    <string name="privacy_batch_count">%1$d PHOTOS · %2$d WITH GPS</string>
+    <string name="privacy_batch_saved">Saved %1$d of %2$d clean photos to Pictures/LitePix</string>
+    <string name="privacy_batch_unreadable">Couldn’t open photos at selection positions %1$s. They will be skipped.</string>
+    <string name="privacy_batch_share_partial">Prepared %1$d of %2$d clean photos to share.</string>
+    <string name="privacy_scrub_save_batch">Scrub &amp; Save Batch</string>
+    <string name="privacy_clean_share_batch">Clean Share Batch</string>
+    <string name="privacy_all_metadata_title">Detected Metadata (%1$d)</string>
+    <string name="privacy_all_metadata_empty">No readable EXIF metadata tags found.</string>
+    <string name="privacy_redaction_mode_draw">Draw</string>
+    <string name="privacy_redaction_mode_zoom">2× Pan</string>
+    <string name="privacy_redaction_remove_cd">Remove mark %1$d</string>
+    <string name="privacy_batch_note">Batch mode cleans selected photos sequentially. JPEG files without XMP preserve ICC when kept; other formats re-encode cleanly.</string>
+    <string name="privacy_xmp_detected_note">XMP metadata detected — full re-encode is required to guarantee complete removal.</string>
+
+    <!-- Lab Localization & Quick Share -->
+    <string name="lab_recipe_keep_date">Keep Date</string>
+    <string name="lab_recipe_strip_exif">Strip EXIF</string>
+    <string name="lab_share_export_cd">Share %1$s</string>
+    <string name="lab_export_missing">This photo is no longer available in the gallery.</string>
+    <string name="studio_already_in_queue">Selected photos are already in the queue.</string>
+    <string name="privacy_choose_scrub_action">Choose at least one field to scrub, or turn off ICC preservation.</string>
 </resources>

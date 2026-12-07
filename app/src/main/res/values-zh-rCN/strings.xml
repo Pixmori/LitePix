@@ -188,4 +188,35 @@
     <string name="settings_theme_appearance">外观主题</string>
     <string name="settings_language">应用语言</string>
     <string name="language_system">跟随系统</string>
+
+    <!-- Studio Transform & Enhanced Controls -->
+    <string name="studio_transform">旋转与翻转</string>
+    <string name="studio_rotate_90">旋转 90°</string>
+    <string name="studio_flip_h">水平翻转</string>
+    <string name="studio_loupe_pan_hint">拖拽画面查看细节</string>
+    <string name="studio_crop_free_adjust_hint">拖拽四角微调，框内拖拽移动，框外拖拽重绘。</string>
+
+    <!-- Privacy Vault Batch & Inspector -->
+    <string name="privacy_choose_photos">选择照片</string>
+    <string name="privacy_batch_count">共 %1$d 张 · %2$d 张含位置</string>
+    <string name="privacy_batch_saved">已将 %1$d / %2$d 张清理后照片保存至 Pictures/LitePix</string>
+    <string name="privacy_batch_unreadable">无法打开选择列表中的第 %1$s 张照片，导出时将跳过。</string>
+    <string name="privacy_batch_share_partial">已准备 %1$d / %2$d 张清理后的照片，可供分享。</string>
+    <string name="privacy_scrub_save_batch">批量清理并保存</string>
+    <string name="privacy_clean_share_batch">批量脱敏分享</string>
+    <string name="privacy_all_metadata_title">已检测到的元数据（%1$d）</string>
+    <string name="privacy_all_metadata_empty">未检测到可读的 EXIF 元数据标签。</string>
+    <string name="privacy_redaction_mode_draw">绘制</string>
+    <string name="privacy_redaction_mode_zoom">2× 平移</string>
+    <string name="privacy_redaction_remove_cd">删除第 %1$d 处打码</string>
+    <string name="privacy_batch_note">批量模式将逐张清理所选照片。不含 XMP 的 JPEG 在保留色彩配置时执行无损擦除；其余格式执行干净全量重编码。</string>
+    <string name="privacy_xmp_detected_note">检测到 XMP 元数据，需要执行全量重编码以确保彻底清除。</string>
+
+    <!-- Lab Localization & Quick Share -->
+    <string name="lab_recipe_keep_date">保留日期</string>
+    <string name="lab_recipe_strip_exif">清除 EXIF</string>
+    <string name="lab_share_export_cd">分享 %1$s</string>
+    <string name="lab_export_missing">该照片已从相册移除，无法分享。</string>
+    <string name="studio_already_in_queue">所选照片已在队列中。</string>
+    <string name="privacy_choose_scrub_action">请至少选择一个字段进行清理，或关闭保留 ICC。</string>
 </resources>

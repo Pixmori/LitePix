@@ -190,4 +190,35 @@
     <string name="settings_theme_appearance">Apariencia</string>
     <string name="settings_language">Idioma</string>
     <string name="language_system">Seguir al sistema</string>
+
+    <!-- Studio Transform & Enhanced Controls -->
+    <string name="studio_transform">Rotar y voltear</string>
+    <string name="studio_rotate_90">Rotar 90°</string>
+    <string name="studio_flip_h">Voltear H</string>
+    <string name="studio_loupe_pan_hint">Arrastra la imagen para mover</string>
+    <string name="studio_crop_free_adjust_hint">Arrastra las esquinas para ajustar, el interior para mover o fuera para redibujar.</string>
+
+    <!-- Privacy Vault Batch & Inspector -->
+    <string name="privacy_choose_photos">Elegir fotos</string>
+    <string name="privacy_batch_count">%1$d FOTOS · %2$d CON GPS</string>
+    <string name="privacy_batch_saved">%1$d de %2$d fotos limpias guardadas en Pictures/LitePix</string>
+    <string name="privacy_batch_unreadable">No se pudieron abrir las fotos en las posiciones %1$s de la selección. Se omitirán.</string>
+    <string name="privacy_batch_share_partial">Se prepararon %1$d de %2$d fotos limpias para compartir.</string>
+    <string name="privacy_scrub_save_batch">Limpiar y guardar lote</string>
+    <string name="privacy_clean_share_batch">Compartir lote limpio</string>
+    <string name="privacy_all_metadata_title">Metadatos detectados (%1$d)</string>
+    <string name="privacy_all_metadata_empty">No se encontraron etiquetas EXIF legibles.</string>
+    <string name="privacy_redaction_mode_draw">Dibujar</string>
+    <string name="privacy_redaction_mode_zoom">Zoom 2×</string>
+    <string name="privacy_redaction_remove_cd">Quitar marca %1$d</string>
+    <string name="privacy_batch_note">El modo por lotes limpia cada foto en secuencia. Los JPEG sin XMP conservan el perfil ICC si está activado; los demás formatos se recodifican.</string>
+    <string name="privacy_xmp_detected_note">Metadatos XMP detectados: se requiere recodificación completa para eliminarlos.</string>
+
+    <!-- Lab Localization & Quick Share -->
+    <string name="lab_recipe_keep_date">Con fecha</string>
+    <string name="lab_recipe_strip_exif">Sin EXIF</string>
+    <string name="lab_share_export_cd">Compartir %1$s</string>
+    <string name="lab_export_missing">Esta foto ya no está disponible en la galería.</string>
+    <string name="studio_already_in_queue">Las fotos seleccionadas ya están en la cola.</string>
+    <string name="privacy_choose_scrub_action">Elige al menos un campo para limpiar o desactiva la conservación de ICC.</string>
 </resources>

@@ -149,6 +149,7 @@ internal fun StudioContent(
     onResults: () -> Unit = {}
 ) {
     val activePhoto = state.activePhoto?.photo
+    val selectedExport = activePhoto?.let { state.exports[it.uriString] }
     val preparedOutput = activePhoto?.let { state.prepared[it.uriString]?.outcome }
     var compressedPreview by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var showHistogram by rememberSaveable { mutableStateOf(false) }
@@ -162,19 +163,54 @@ internal fun StudioContent(
     Scaffold(bottomBar = {
         if (activePhoto != null) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OpticalAction(
-                        onClick = { if (needsSizeCheck) onCheckSizes() else onSave(multiple) },
-                        enabled = !state.busy && (readyToSave || needsSizeCheck),
-                        modifier = Modifier.weight(1f),
-                        primary = true
-                    ) {
-                        Text(if (needsSizeCheck) stringResource(R.string.studio_check_sizes)
-                            else stringResource(if (multiple) R.string.studio_save_batch else R.string.studio_save))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    if (state.busy) {
+                        val progress = state.progress
+                        if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else {
+                            LinearProgressIndicator(
+                                progress = { progress.completed.toFloat() / progress.total },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(stringResource(R.string.studio_export_progress, progress.completed, progress.total), status)
+                        }
+                    } else {
+                        val notice = if (storagePermissionDenied) R.string.studio_storage_permission_required else state.error
+                        if (notice != null) {
+                            Text(stringResource(notice), status, style = MaterialTheme.typography.bodySmall,
+                                color = if (notice == R.string.studio_already_in_queue) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.error)
+                        } else {
+                            val saved = when {
+                                multiple && state.exports.isNotEmpty() ->
+                                    stringResource(R.string.studio_batch_saved, state.exports.size, state.photos.size)
+                                selectedExport != null -> stringResource(R.string.studio_saved,
+                                    selectedExport.outputFileName, ImageMath.formatByteSize(selectedExport.outputBytes))
+                                else -> null
+                            }
+                            if (saved != null) Text(saved, status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (state.failedSaves > 0) {
+                                Text(pluralStringResource(R.plurals.studio_save_failures, state.failedSaves, state.failedSaves),
+                                    status, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
-                    OpticalAction(onShare, enabled = !state.busy) {
-                        Text(stringResource(if (multiple) R.string.action_share_batch else R.string.action_share))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OpticalAction(
+                            onClick = { if (needsSizeCheck) onCheckSizes() else onSave(multiple) },
+                            enabled = !state.busy && (readyToSave || needsSizeCheck),
+                            modifier = Modifier.weight(1f),
+                            primary = true
+                        ) {
+                            Text(if (needsSizeCheck) stringResource(R.string.studio_check_sizes)
+                                else stringResource(if (multiple) R.string.studio_save_batch else R.string.studio_save))
+                        }
+                        OpticalAction(onShare, enabled = !state.busy) {
+                            Text(stringResource(if (multiple) R.string.action_share_batch else R.string.action_share))
+                        }
                     }
                 }
             }
@@ -230,7 +266,6 @@ internal fun StudioContent(
             if (state.photos.size > 1) {
                 StudioFilmstrip(state.photos, state.activeIndex, !state.busy, onSelect, onRemove)
             }
-            val selectedExport = activePhoto?.let { state.exports[it.uriString] }
             if (activePhoto == null) {
                 StudioPresetStrip(state.config, !state.busy, onConfig)
             } else {
@@ -295,45 +330,15 @@ internal fun StudioContent(
                 }
             }
             val status = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-            if (storagePermissionDenied) {
-                Text(stringResource(R.string.studio_storage_permission_required), status, color = MaterialTheme.colorScheme.error)
+            if (activePhoto == null) {
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.error?.let { Text(stringResource(it), modifier = status, color = MaterialTheme.colorScheme.error) }
             }
-            val progress = state.progress
-            if (progress != null) {
-                LinearProgressIndicator(
-                    progress = { progress.completed.toFloat() / progress.total },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(stringResource(R.string.studio_export_progress, progress.completed, progress.total))
-            } else if (state.busy) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            state.error?.let { Text(stringResource(it), modifier = status, color = MaterialTheme.colorScheme.error) }
             if (state.unreadablePhotos > 0) {
                 Text(
                     pluralStringResource(R.plurals.studio_unreadable_photos, state.unreadablePhotos, state.unreadablePhotos),
                     modifier = status,
                     color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (!state.busy && state.failedSaves > 0) {
-                Text(
-                    pluralStringResource(R.plurals.studio_save_failures, state.failedSaves, state.failedSaves),
-                    modifier = status,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-            if (state.photos.size > 1 && state.exports.isNotEmpty()) {
-                Text(stringResource(R.string.studio_batch_saved, state.exports.size, state.photos.size), modifier = status)
-            } else if (selectedExport != null) {
-                Text(
-                    stringResource(
-                        R.string.studio_saved,
-                        selectedExport.outputFileName,
-                        ImageMath.formatByteSize(selectedExport.outputBytes)
-                    ),
-                    modifier = status,
-                    fontFamily = FontFamily.Monospace
                 )
             }
         }

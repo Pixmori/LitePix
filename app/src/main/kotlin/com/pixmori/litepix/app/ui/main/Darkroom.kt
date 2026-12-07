@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.app.Activity
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -21,8 +22,9 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,12 +44,17 @@ import com.pixmori.litepix.app.R
 import com.pixmori.litepix.app.data.*
 import com.pixmori.litepix.app.ui.theme.LitePixTheme
 import com.pixmori.litepix.app.ui.theme.LocalDarkroomColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private enum class DarkroomTab { Studio, Privacy, Lab }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private val prefsWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 @Composable
 fun Darkroom(
@@ -59,6 +66,7 @@ fun Darkroom(
     val context = LocalContext.current
     val studioState by studio.uiState.collectAsStateWithLifecycle()
     val preferences = remember(context) { context.getSharedPreferences("darkroom", Context.MODE_PRIVATE) }
+    val historyPrefs = remember(context) { context.getSharedPreferences("darkroom_history", Context.MODE_PRIVATE) }
     var theme by remember {
         mutableStateOf(ThemePreference.entries.firstOrNull { it.name == preferences.getString("theme", null) }
             ?: ThemePreference.DARK)
@@ -68,28 +76,40 @@ fun Darkroom(
             ?: LanguagePreference.SYSTEM)
     }
     var records by remember {
-        mutableStateOf(runCatching {
-            Json.decodeFromString<List<ExportRecord>>(preferences.getString("exports", "[]") ?: "[]")
-        }.getOrDefault(emptyList()))
+        val currentRaw = historyPrefs.getString("exports", null)
+        val initialRaw = if (currentRaw != null) {
+            currentRaw
+        } else {
+            val legacy = preferences.getString("exports", null)
+            if (legacy != null) {
+                historyPrefs.edit().putString("exports", legacy).apply()
+                preferences.edit().remove("exports").apply()
+            }
+            legacy
+        }
+        mutableStateOf(DarkroomRecords.decodeRecords(initialRaw))
     }
     var customRecipes by remember {
-        mutableStateOf(runCatching {
-            Json.decodeFromString<List<DarkroomRecipe>>(preferences.getString("recipes", "[]") ?: "[]")
-        }.getOrDefault(emptyList()))
+        mutableStateOf(DarkroomRecords.decodeRecipes(preferences.getString("recipes", null)))
     }
-    val saveRecords: (List<ExportRecord>) -> Unit = {
-        records = it
-        preferences.edit().putString("exports", Json.encodeToString(it)).apply()
+    val scope = rememberCoroutineScope()
+    val saveRecords: (List<ExportRecord>) -> Unit = { updated ->
+        val capped = updated.take(DarkroomRecords.MAX_RECORDS)
+        records = capped
+        scope.launch(prefsWriteDispatcher) {
+            historyPrefs.edit().putString("exports", DarkroomRecords.encodeRecords(capped)).apply()
+        }
     }
-    val saveRecipes: (List<DarkroomRecipe>) -> Unit = {
-        customRecipes = it
-        preferences.edit().putString("recipes", Json.encodeToString(it)).apply()
+    val saveRecipes: (List<DarkroomRecipe>) -> Unit = { updated ->
+        customRecipes = updated
+        scope.launch(prefsWriteDispatcher) {
+            preferences.edit().putString("recipes", DarkroomRecords.encodeRecipes(updated)).apply()
+        }
     }
-    val onSaved: (ExportRecord) -> Unit = { saveRecords(listOf(it) + records) }
+    val onSaved: (ExportRecord) -> Unit = { saveRecords(DarkroomRecords.appendRecord(records, it)) }
     var tab by rememberSaveable { mutableStateOf(DarkroomTab.Studio) }
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     val stateHolder = rememberSaveableStateHolder()
-    val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
     var privacyBusy by remember { mutableStateOf(false) }
     var privacyHandoffUri by remember { mutableStateOf<String?>(null) }
@@ -224,6 +244,30 @@ fun Darkroom(
                             onSettings = { settingsPage = SettingsPage.Main },
                             onClear = { saveRecords(emptyList()) },
                             onDeleteRecipe = { id -> saveRecipes(customRecipes.filterNot { it.id == id }) },
+                            onShareRecord = { record ->
+                                scope.launch {
+                                    val uriStr = record.outputUri ?: return@launch
+                                    val uri = Uri.parse(uriStr)
+                                    val available = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                                        }.getOrDefault(false)
+                                    }
+                                    if (!available) {
+                                        messages.showSnackbar(context.getString(R.string.lab_export_missing))
+                                        return@launch
+                                    }
+                                    try {
+                                        val mime = record.mimeType ?: context.contentResolver.getType(uri) ?: "image/*"
+                                        sharePhotos(
+                                            context,
+                                            listOf(ExportOutcome(uri, record.fileName, record.outputBytes, mime, record))
+                                        )
+                                    } catch (_: Exception) {
+                                        messages.showSnackbar(context.getString(R.string.share_panel_failed))
+                                    }
+                                }
+                            },
                             onRecipe = {
                                 if (!studio.uiState.value.busy) {
                                     studio.setConfig(context.applicationContext, it)
@@ -238,11 +282,7 @@ fun Darkroom(
     }
 }
 
-internal fun sharePhoto(context: Context, result: ExportOutcome) {
-    sharePhotos(context, listOf(result))
-}
-
-private fun sharePhotos(context: Context, outputs: List<ExportOutcome>) {
+internal fun sharePhotos(context: Context, outputs: List<ExportOutcome>) {
     if (outputs.isEmpty()) return
     val first = outputs.first()
     val multiple = outputs.size > 1
@@ -270,10 +310,11 @@ private fun Lab(
     onSettings: () -> Unit,
     onClear: () -> Unit,
     onDeleteRecipe: (String) -> Unit,
+    onShareRecord: (ExportRecord) -> Unit,
     onRecipe: (CompressionConfig) -> Unit
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    val saved = records.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0) }
+    val saved = DarkroomRecords.totalSavedBytes(records)
     Scaffold(topBar = {
         OpticalHeader(stringResource(R.string.tab_lab), stringResource(R.string.lab_exports_note, records.size)) {
             val interaction = remember { MutableInteractionSource() }
@@ -303,9 +344,7 @@ private fun Lab(
                         color = LocalDarkroomColors.current.accentInk)
                 }
                 if (saved > 0) {
-                    val groups = records.groupBy { it.formatName }.mapValues { (_, group) ->
-                        group.sumOf { (it.originalBytes - it.outputBytes).coerceAtLeast(0) }
-                    }.filterValues { it > 0 }
+                    val groups = DarkroomRecords.savingsByFormat(records)
                     val colors = LocalDarkroomColors.current
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         groups.forEach { (format, size) ->
@@ -324,10 +363,29 @@ private fun Lab(
             }
             Text(stringResource(R.string.lab_saved_recipes), style = MaterialTheme.typography.titleMedium)
             DarkroomCard {
+                val origLabel = stringResource(R.string.resolution_orig)
+                val keepDateLabel = stringResource(R.string.lab_recipe_keep_date)
+                val stripExifLabel = stringResource(R.string.lab_recipe_strip_exif)
                 customRecipes.forEach { recipe ->
+                    val cropLabel = when (val aspect = recipe.resolveCropAspect()) {
+                        CropAspectRatio.ORIGINAL -> null
+                        CropAspectRatio.FREE -> stringResource(R.string.crop_free)
+                        else -> aspect.label
+                    }
+                    val mattingLabel = when (recipe.resolveMattingStyle()) {
+                        MattingStyle.NONE -> null
+                        MattingStyle.GALLERY_WHITE -> stringResource(R.string.matting_white)
+                        MattingStyle.OBSIDIAN_BLACK -> stringResource(R.string.matting_obsidian)
+                    }
                     RecipeRow(
                         name = recipe.name,
-                        details = recipe.summaryLine(),
+                        details = recipe.summaryLine(
+                            origLabel = origLabel,
+                            keepDateLabel = keepDateLabel,
+                            stripExifLabel = stripExifLabel,
+                            cropLabel = cropLabel,
+                            mattingLabel = mattingLabel
+                        ),
                         enabled = recipesEnabled,
                         onDelete = { onDeleteRecipe(recipe.id) },
                         apply = { onRecipe(recipe.toCompressionConfig()) }
@@ -375,7 +433,22 @@ private fun Lab(
                         supportingContent = {
                             Text("${ImageMath.formatByteSize(record.originalBytes)} → ${ImageMath.formatByteSize(record.outputBytes)}",
                                 fontFamily = FontFamily.Monospace)
-                        }
+                        },
+                        trailingContent = if (record.outputUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            {
+                                IconButton(
+                                    onClick = { onShareRecord(record) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Share,
+                                        contentDescription = stringResource(R.string.lab_share_export_cd, record.fileName),
+                                        tint = LocalDarkroomColors.current.accentInk,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        } else null
                     )
                 }
             }

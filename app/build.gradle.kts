@@ -40,6 +40,9 @@ android {
       signingConfig = releaseSigningConfig
       isMinifyEnabled = true
       isShrinkResources = true
+      optimization {
+        keepRules { ignoreFrom("androidx.graphics:graphics-path") }
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -58,6 +61,13 @@ android {
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
+  }
+}
+
+androidComponents {
+  onVariants(selector().withBuildType("release")) { variant ->
+    // R8 must discard the library's callers before its JNI payload is left out.
+    variant.packaging.jniLibs.excludes.add("**/libandroidx.graphics.path.so")
   }
 }
 
