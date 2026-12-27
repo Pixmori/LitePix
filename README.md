@@ -4,6 +4,8 @@
 
 Offline-first Android image compression and EXIF privacy scrubber built with Kotlin and Jetpack Compose, designed around an **Obsidian Darkroom × Swiss Minimalism** visual system.
 
+[![Download on APKPure](https://img.shields.io/badge/Android-Download%20on%20APKPure-3DDC84?logo=android&logoColor=white)](https://apkpure.com/p/com.pixmori.litepix.app)
+
 ## Screenshots
 
 | Studio Comparison | Compression Controls | Privacy Vault | Darkroom Lab |
