@@ -38,6 +38,15 @@ The Compose app has Studio, Privacy Vault, and Lab destinations based on the bro
 
 ---
 
+### Post-launch maintenance (2026-12-30)
+
+- [x] Initial distribution on APKPure and Uptodown (confirmed by the maintainer). Google Play remains a separate future distribution channel and is not a prerequisite for maintaining the published Android app.
+- [ ] Verify that both store listings show the current signed APK, matching package ID `com.pixmori.litepix.app`, version, screenshots and privacy-policy link. Add the verified Uptodown URL to the README alongside APKPure.
+- [ ] Prioritize regression testing on Android 9 and current Android versions: large-image and 20-photo batches, orientation, transparency, failed-export retry, EXIF/GPS removal, redaction and temporary-file cleanup.
+- [ ] Compare store-provided feedback and download statistics; triage reproducible reports before adding new features. Preserve the offline, no-network-permission and no-analytics product constraints.
+- [ ] For the next maintenance release, record the exact version and changelog, verify the signed APK, merged manifest and absence of native libraries, and update both distribution listings only after validation.
+
+
 ## 3. Next-Phase Tasks
 
 ### Phase 1 — Core Offline Image & EXIF Engine (`data/`)
